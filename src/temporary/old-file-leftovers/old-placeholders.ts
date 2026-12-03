@@ -7,7 +7,7 @@
 /** The file's top-level pages an old plugin version created, and that are removed when untouched (see index.ts). */
 export const LEFTOVER_PAGE_NAMES = ['Design Decisions', 'Changelog', 'Research & Discovery', 'Prototypes', 'Playground', 'Marketing Visuals'];
 
-/** The old plugin's "Ready for Dev" page, also with the old plugin's typo. A leftover page too (see ready-for-dev.ts). */
+/** The old plugin's "Ready for Dev" page, also with the old plugin's typo. A leftover page too (see main-design-page.ts). */
 export const READY_FOR_DEV_NAMES = ['Ready for Dev', 'Ready of Dev', 'Specs'];
 
 /** Library components the old plugin placed directly on its pages. */

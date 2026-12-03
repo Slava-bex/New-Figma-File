@@ -31,11 +31,13 @@ import { fileNameFor, nameFor } from '../placeholders';
 import { CreateContext, placeComponent, setFileThumbnail, solid, type Parent } from './helpers';
 import {
   applyPageOrder,
+  dashNamedPages,
   findExistingPage,
   groupsAfterRun,
   movedLine,
   movedPages,
   orphanSubpages,
+  replaceWithDividers,
   stuckLine,
   templatePageOrder,
   type Entry,
@@ -53,8 +55,12 @@ type Names = (text: string) => string;
  */
 export async function createFile(
   data: NewFileData,
-  /** `onZoomed`: called once the run has zoomed to the result (the thumbnail). */
-  { onZoomed }: { onZoomed?: () => void } = {},
+  /**
+   * `onZoomed`: called once the run has zoomed to the result (the thumbnail).
+   * `renameFirst`: a page to rename before the template's pages are matched (e.g. to the
+   * main design page, so it's used instead of a new one), with its report line.
+   */
+  { onZoomed, renameFirst }: { onZoomed?: () => void; renameFirst?: { page: PageNode; newName: string; line: string } } = {},
 ): Promise<{
   fileName: string;
   changed: boolean;
@@ -74,12 +80,24 @@ export async function createFile(
 
   const names: Names = (text) => nameFor(text, template, data);
   const ctx = new CreateContext();
+  // What was done to the file's existing pages: dividers made, renames, removed dividers, moves.
+  // First, empty pages named like dividers ("––––––––") become Figma dividers (see
+  // dashNamedPages), so they count as dividers from here on. Not undone on rollback:
+  // they were empty, and look the same.
+  const cleanup: string[] = await replaceWithDividers(await dashNamedPages(figma.root.children));
+  if (renameFirst && !renameFirst.page.removed) {
+    const { page, newName, line } = renameFirst;
+    const oldName = page.name;
+    page.name = newName;
+    ctx.onRollback(() => {
+      if (!page.removed) page.name = oldName;
+    });
+    cleanup.push(line);
+  }
   const originalOrder = [...figma.root.children];
   ctx.onRollback(() => restorePageOrder(originalOrder)); // runs last
 
   const notices: string[] = [];
-  // What was done to the file's existing pages: renames, removed dividers, moves.
-  const cleanup: string[] = [];
   // Subpages without a parent become normal pages first (see trimOrphanSubpages).
   for (const page of trimOrphanSubpages(ctx, originalOrder)) {
     cleanup.push(`Removed leading spaces from '${page.name}'`);

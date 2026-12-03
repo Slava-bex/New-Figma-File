@@ -10,6 +10,7 @@ import {
 } from './src/contributor-memory';
 import { createFile } from './src/create';
 import { checkCleanUp, cleanUpFile, worthCleaningUp } from './src/create/clean-up'; // TEMPORARY: clean-up-button
+import { promotionBeforeCreate } from './src/create/clean-up'; // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
 import { unavailableFields } from './src/availability';
 import { fillProjectInfo, readOldCoverValues, watchOldCover } from './src/experimental/prefill-from-old-cover'; // EXPERIMENTAL: prefill-from-old-cover
 import { sanitize } from './src/sanitize';
@@ -288,7 +289,12 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
       await sendDebug({ lastSave: saveResult });
 
       try {
-        const result = await createFile(data, { onZoomed: () => void moveToRightCenter() });
+        const result = await createFile(data, {
+          onZoomed: () => void moveToRightCenter(),
+          // An old Ready for Dev or Playground subpage becomes the main design page first, so
+          // Create doesn't make a new one (its parent is then removed by the Clean up after Create).
+          renameFirst: (cleanUpAfterCreate && (await promotionBeforeCreate(data))) || undefined, // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
+        });
         // TEMPORARY: clean-up-button (start)
         // Then Clean up, as if its button was clicked (also removing old plugin leftovers).
         // What it did joins Create's own clean-up actions on the done page (the Clean up

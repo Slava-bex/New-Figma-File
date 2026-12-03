@@ -4,8 +4,10 @@
 // Create itself doesn't run it; the Clean up box (CLEAN_UP_BOX_ON_DONE in code.ts) and the Clean up
 // right after Create (CLEAN_UP_AFTER_CREATE) do.
 //
-// First, before the template's pages are matched, an old "Ready for Dev" page's only
-// subpage with real content can become the main design page (see ready-for-dev.ts).
+// First, before the template's pages are matched, the only subpage of an old "Ready for
+// Dev" or "Playground" page, with real content, can become the main design page (see
+// main-design-page.ts). With CLEAN_UP_AFTER_CREATE, Create does that before it matches
+// pages too, so it doesn't make a new main design page instead.
 //
 // A page is removed with its subpages when:
 // - it's a top-level page named like LEFTOVER_PAGE_NAMES or READY_FOR_DEV_NAMES (loosely,
@@ -18,7 +20,7 @@
 // The Clean up box only shows in files with such pages, by name (hasLeftoverPages).
 //
 // To remove this (once old files are cleaned up): delete this folder, and in
-// src/create/clean-up.ts and TESTING.md (search for "TEMPORARY: old-file-leftovers")
+// src/create/clean-up.ts, code.ts and TESTING.md (search for "TEMPORARY: old-file-leftovers")
 // delete each block from its "(start)" to its "(end)" marker line, and each other marked
 // line. Then run `npm run build`.
 
@@ -28,7 +30,7 @@ import { fileGroups, isDividerName, isSubpageName, templateParents, TEMPLATES, t
 import { LEFTOVER_PAGE_NAMES, READY_FOR_DEV_NAMES } from './old-placeholders';
 import { userContentOn } from './untouched-pages';
 
-export { findPromotion } from './ready-for-dev';
+export { findPromotion } from './main-design-page';
 
 /** The names of the pages that are removed when untouched. */
 const LEFTOVER_NAMES = [...LEFTOVER_PAGE_NAMES, ...READY_FOR_DEV_NAMES];

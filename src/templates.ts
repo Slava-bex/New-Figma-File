@@ -134,6 +134,9 @@ export const isSubpageName = (name: string) => /^\s{2,}/.test(name);
 /** A page's name, possibly a planned one (see fileGroups). */
 export type PageNamer = (page: PageNode) => string;
 const currentName: PageNamer = (page) => page.name;
+/** Whether a page is a divider (by default Figma's own; the clean-up's Check passes the pages it would make dividers too). */
+export type DividerCheck = (page: PageNode) => boolean;
+export const isFigmaDivider: DividerCheck = (page) => page.isPageDivider;
 
 /**
  * The file's groups: each subpage (name starting with 2+ spaces) mapped to its
@@ -141,12 +144,17 @@ const currentName: PageNamer = (page) => page.name;
  * the next top-level page or divider; a subpage without a page above it in its group
  * counts as a top-level page. `order`: the file's pages, in order. `nameOf`: a page's
  * name (by default its current one; the clean-up passes the names it would give them).
+ * `isDivider`: see DividerCheck.
  */
-export function fileGroups(order: readonly PageNode[], nameOf: PageNamer = currentName): Map<PageNode, PageNode> {
+export function fileGroups(
+  order: readonly PageNode[],
+  nameOf: PageNamer = currentName,
+  isDivider: DividerCheck = isFigmaDivider,
+): Map<PageNode, PageNode> {
   const parentOf = new Map<PageNode, PageNode>();
   let parent: PageNode | null = null;
   for (const page of order) {
-    if (page.isPageDivider) parent = null;
+    if (isDivider(page)) parent = null;
     else if (!isSubpageName(nameOf(page))) parent = page;
     else if (parent) parentOf.set(page, parent);
   }
@@ -158,7 +166,7 @@ export const indentOf = (name: string) => name.match(/^\s*/)?.[0] ?? '';
 
 /**
  * Whether a template page name makes a divider (only dashes and spaces, e.g. "---").
- * Pages in the file are checked with Figma's own isPageDivider instead.
+ * Pages in the file are checked with Figma's own isPageDivider instead (see also dashNamedPages).
  */
 export const isDividerName = (name: string) => /^[\s\-–—]*[-–—][\s\-–—]*$/.test(name);
 

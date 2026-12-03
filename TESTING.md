@@ -26,6 +26,7 @@ Run through this before publishing, and after bigger changes. Use copies of real
 
 - [ ] Pages with similar names (different capitals, emojis or spacing) are renamed, not duplicated.
 - [ ] Existing dividers are reused; extra ones are removed ("Removed N extra dividers").
+- [ ] An empty page named only with dashes (e.g. "––––––––", from before Figma had dividers; shown as a normal page) becomes a real divider in its place ("Replaced page '––––––––' with a divider"), also with **Clean up** (and **Check** lists it). A page like that with content stays a page.
 - [ ] Pages the template doesn't use end up before the first divider after the main design page.
 - [ ] Subpages (names starting with 2+ spaces) stay under their parent, in order, with their own spacing ("Moved 'Archive' (with N subpages)").
 - [ ] Orphan subpages (right after a divider) lose their leading spaces and become normal pages ("Removed leading spaces from 'X'").
@@ -48,7 +49,9 @@ Run through this before publishing, and after bigger changes. Use copies of real
 - [ ] Living feature file: the old "📝 Changelog" page is renamed to "📄 Change log" and kept, not removed.
 - [ ] "💻 Ready of Dev" (or "Ready for Dev") with untouched placeholders and one subpage "↪ Subpage" with real content, Living feature file or Project hand-off, no "💻 Design" page yet: the subpage becomes "💻 Design" ("Made 'Subpage' (subpage of 'Ready of Dev') the main design page '💻 Design'"), ends up in Design's place, and "Ready of Dev" is removed.
 - [ ] The same with a subpage of another name: it only loses its indent ("… a normal page"), and the parent is removed.
-- [ ] No promotion when the file already has "💻 Design", for Project discovery or Blank, when the parent has content of its own, or when it has 2+ subpages. When the subpage is untouched too, the whole group is removed as a leftover.
+- [ ] No Ready for Dev promotion when the file already has "💻 Design", for Project discovery or Blank, when the parent has content of its own, or when it has 2+ subpages. When the subpage is untouched too, the whole group is removed as a leftover.
+- [ ] "🎨 Playground" with untouched placeholders and one subpage of any name (e.g. "Exploration") with real content, no main design page yet (e.g. Project discovery with a title, no "🚧 CONCEPT: …"): Create renames the subpage to the main design page ("Made 'Exploration' (subpage of 'Playground') the main design page '🚧 CONCEPT: …'") instead of making a new one, keeps its content, and the Clean up after Create removes Playground. Only with `CLEAN_UP_AFTER_CREATE`; without it, Create makes a new main design page as before (the box's **Clean up** can still promote when there's none).
+- [ ] No Playground promotion when the file already has the main design page, when Playground has 2+ subpages or content of its own, or when a Ready for Dev page could hold it too (Living feature file / Project hand-off): the console says why.
 <!-- TEMPORARY: old-file-leftovers (end) -->
 - [ ] No "OLD Thumbnail" section, but a new cover (a file made with this plugin, opened again): the form is pre-filled from the new cover's title, description (only while shown, not "Description"; its section opens), contributors (only while shown, not "Name, Name"), product, external access and GitHub link. <!-- EXPERIMENTAL: prefill-from-old-cover -->
 - [ ] Old cover with additional links (e.g. "FigJam" + "Link"): after Create, the new cover's Additional Link Container gets them in place of its placeholder, as the fitting variant ("FigJam" → Figma, otherwise None), with the old texts and URL; the done page shows "Additional links: added FigJam" under "Project info". Running "Fill project info" again adds nothing twice. <!-- EXPERIMENTAL: prefill-from-old-cover -->

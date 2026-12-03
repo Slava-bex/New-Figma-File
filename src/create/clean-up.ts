@@ -3,6 +3,7 @@
 // do, changing nothing (planCleanUp): Check shows that, Clean up then does it.
 //
 // What it does, for the form's template:
+// - empty pages named like dividers ("––––––––") become Figma dividers (see dashNamedPages),
 // - orphan subpages lose their leading spaces,
 // - pages with a similar name get the template's name,
 // - the pages are put in template order; the pages the template doesn't use go where
@@ -16,16 +17,19 @@
 import { BACKUP_TITLES, saveBackupVersion } from '../backup';
 import { nameFor, usesNamePlaceholder } from '../placeholders';
 import { findLeftovers, findPromotion, hasLeftoverPages } from '../temporary/old-file-leftovers'; // TEMPORARY: old-file-leftovers
-import { fileGroups, indentOf, isDividerName, templateParents, usableTemplate, type TemplateDef } from '../templates';
+import { fileGroups, indentOf, isDividerName, templateParents, usableTemplate, isFigmaDivider, type DividerCheck, type TemplateDef } from '../templates';
 import type { NewFileData } from '../types';
 import {
   applyPageOrder,
+  dashNamedPages,
+  dividerReplacedLine,
   findExistingPage,
   groupsAfterRun,
   movedLine,
   movedPages,
   orphanSubpages,
   removePageGroups,
+  replaceWithDividers,
   stuckLine,
   type Entry,
   type PageGroup,
@@ -63,9 +67,12 @@ export function worthCleaningUp(): boolean {
 
 export async function checkCleanUp(data: NewFileData): Promise<string[]> {
   const template = usableTemplate(data.fileType);
-  const plan = await planCleanUp(template, data);
+  // Planned as if the pages to become dividers already were.
+  const dashPages = await dashNamedPages(figma.root.children);
+  const plan = await planCleanUp(template, data, (page) => page.isPageDivider || dashPages.includes(page));
   const name = (page: PageNode) => plan.renames.get(page) ?? page.name;
   return [
+    ...dashPages.map((page) => dividerReplacedLine(page.name)),
     ...plan.renameLines,
     ...dividerLines(plan.extraDividers.length),
     ...plan.removals.map((group) => group.line),
@@ -79,10 +86,14 @@ export async function checkCleanUp(data: NewFileData): Promise<string[]> {
  */
 export async function cleanUpFile(data: NewFileData): Promise<string[]> {
   const template = usableTemplate(data.fileType);
-  const plan = await planCleanUp(template, data);
+  const dashPages = await dashNamedPages(figma.root.children);
+  let plan = await planCleanUp(template, data, (page) => page.isPageDivider || dashPages.includes(page));
   await saveBackupVersion(BACKUP_TITLES.cleanUp);
 
-  const lines = [...plan.renameLines];
+  // First the new dividers, then the rest, planned again with them in place.
+  const lines = await replaceWithDividers(dashPages);
+  if (dashPages.length) plan = await planCleanUp(template, data);
+  lines.push(...plan.renameLines);
   for (const [page, name] of plan.renames) {
     try {
       page.name = name;
@@ -103,23 +114,49 @@ export async function cleanUpFile(data: NewFileData): Promise<string[]> {
   return lines;
 }
 
+// TEMPORARY: old-file-leftovers (start)
+/**
+ * For Create (with CLEAN_UP_AFTER_CREATE in code.ts), before it matches pages: the
+ * subpage that becomes the main design page (see findPromotion), so Create uses it
+ * instead of making a new one. Never throws.
+ */
+export async function promotionBeforeCreate(data: NewFileData): Promise<{ page: PageNode; newName: string; line: string } | null> {
+  if (figma.editorType !== 'figma') return null;
+  const template = usableTemplate(data.fileType);
+  try {
+    const promotion = await findPromotion(template, mainPageName(template, data), figma.root.children, (page) => page.name);
+    return promotion && { page: promotion.subpage, newName: promotion.newName, line: promotion.line };
+  } catch (error) {
+    console.warn("Couldn't check for an old main design page", error);
+    return null;
+  }
+}
+
+/** The template's main design page as named for `data`, or null without one, or when it needs the title and there's none. */
+function mainPageName(template: TemplateDef, data: NewFileData): string | null {
+  const main = template.mainDesignPage;
+  if (!main || (!data.name && usesNamePlaceholder(main, template))) return null;
+  return indentOf(main) + nameFor(main.trimStart(), template, data);
+}
+// TEMPORARY: old-file-leftovers (end)
+
 /** What the clean-up would do (see the top of this file), with the file as it is. Changes nothing. */
-async function planCleanUp(template: TemplateDef, data: NewFileData): Promise<CleanUpPlan> {
+async function planCleanUp(template: TemplateDef, data: NewFileData, isDivider: DividerCheck = isFigmaDivider): Promise<CleanUpPlan> {
   const pages = [...figma.root.children];
   const renames = new Map<PageNode, string>();
   const nameOf = (page: PageNode) => renames.get(page) ?? page.name;
   const renameLines: string[] = [];
 
-  for (const page of orphanSubpages(pages)) {
+  for (const page of orphanSubpages(pages, undefined, isDivider)) {
     renames.set(page, page.name.trimStart());
     renameLines.push(`Removed leading spaces from '${page.name.trimStart()}'`);
   }
   // TEMPORARY: old-file-leftovers (start)
-  // An old "Ready for Dev" page's only subpage with content can become the main design
-  // page, before the pages are matched (its parent is then removed as a leftover).
+  // An old "Ready for Dev" or "Playground" page's only subpage with content can become
+  // the main design page, before the pages are matched (its parent is then removed as a leftover).
   if (figma.editorType === 'figma') {
-    const promotion = await findPromotion(template, pages, nameOf).catch((error) => {
-      console.warn("Couldn't check the Ready for Dev page", error);
+    const promotion = await findPromotion(template, mainPageName(template, data), pages, nameOf).catch((error) => {
+      console.warn("Couldn't check for an old main design page", error);
       return null;
     });
     if (promotion) {
@@ -133,7 +170,7 @@ async function planCleanUp(template: TemplateDef, data: NewFileData): Promise<Cl
   // any: a subpage only among its parent's subpages, a top-level page among the
   // top-level pages. `sequence`: the template's top-level pages and dividers, in order,
   // as far as the file has them (dividers get their pages below).
-  const fileParent = fileGroups(pages, nameOf);
+  const fileParent = fileGroups(pages, nameOf, isDivider);
   const parents = templateParents(template.pages);
   const resolved: (PageNode | null)[] = [];
   const entries: Entry[] = [];
@@ -169,7 +206,7 @@ async function planCleanUp(template: TemplateDef, data: NewFileData): Promise<Cl
     // Placeholders are filled after the indent, which tidying would otherwise remove.
     const name = indentOf(templateName) + nameFor(templateName.trimStart(), template, data);
     const pool = parentPage ? pages.filter((p) => fileParent.get(p) === parentPage) : pages.filter((p) => !fileParent.has(p));
-    const available = pool.filter((p) => !matched.has(p) && !p.isPageDivider);
+    const available = pool.filter((p) => !matched.has(p) && !isDivider(p));
     const found = findExistingPage(name, available, { subpage: !!parentPage, nameOf });
     if (!found) return null;
     const oldName = nameOf(found.page);
@@ -202,7 +239,7 @@ async function planCleanUp(template: TemplateDef, data: NewFileData): Promise<Cl
   // puts them: just before the first divider after the main design page (or at the end).
   // Without a main design page in the file, they take its place; without one in the
   // template, they go at the end.
-  const others = staying.filter((page) => !page.isPageDivider && !matched.has(page) && !fileParent.has(page));
+  const others = staying.filter((page) => !isDivider(page) && !matched.has(page) && !fileParent.has(page));
   const mainAt = sequence.indexOf(mainPage ?? 'main');
   let othersAt = sequence.length;
   if (mainAt !== -1 && !mainPage) othersAt = mainAt;
@@ -224,7 +261,7 @@ async function planCleanUp(template: TemplateDef, data: NewFileData): Promise<Cl
   while (tidy.length && isDividerSlot(tidy[tidy.length - 1])) tidy.pop();
 
   // The file's dividers take those places, in order; the rest are removed.
-  const extraDividers = staying.filter((page) => page.isPageDivider);
+  const extraDividers = staying.filter(isDivider);
   const order: PageNode[] = [];
   for (const slot of tidy) {
     if (slot === 'others') order.push(...withGroups(others));
@@ -243,7 +280,7 @@ async function planCleanUp(template: TemplateDef, data: NewFileData): Promise<Cl
     extraDividers,
     removals,
     order,
-    topLevelBefore: staying.filter((page) => !page.isPageDivider && !fileParent.has(page)),
+    topLevelBefore: staying.filter((page) => !isDivider(page) && !fileParent.has(page)),
     groups,
   };
 }

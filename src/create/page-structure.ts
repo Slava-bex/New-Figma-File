@@ -3,7 +3,7 @@
 // something out take a `nameOf`, so the clean-up can plan with the names it would give.
 
 import { namesMatch } from '../name-matching';
-import { fileGroups, indentOf, isSubpageName, type PageNamer } from '../templates';
+import { fileGroups, indentOf, isDividerName, isFigmaDivider, isSubpageName, type DividerCheck, type PageNamer } from '../templates';
 import { isThumbnailPageName } from '../thumbnail-page';
 
 const currentName: PageNamer = (page) => page.name;
@@ -43,9 +43,56 @@ export function findExistingPage(
  * possibly after other orphans. Their leading spaces should go, so they become normal
  * pages (and can match the template's pages).
  */
-export function orphanSubpages(order: readonly PageNode[], nameOf: PageNamer = currentName): PageNode[] {
-  const parentOf = fileGroups(order, nameOf);
-  return order.filter((page) => !page.isPageDivider && isSubpageName(nameOf(page)) && !parentOf.has(page));
+export function orphanSubpages(order: readonly PageNode[], nameOf: PageNamer = currentName, isDivider: DividerCheck = isFigmaDivider): PageNode[] {
+  const parentOf = fileGroups(order, nameOf, isDivider);
+  return order.filter((page) => !isDivider(page) && isSubpageName(nameOf(page)) && !parentOf.has(page));
+}
+
+/**
+ * Empty pages named like a divider (only dashes and spaces, e.g. "––––––––") that aren't
+ * Figma dividers: made before Figma had dividers, so Figma still shows them as pages.
+ * They should become real dividers. Pages with content stay pages (a divider can't
+ * hold any). Figma design files only (FigJam has no dividers to make).
+ */
+export async function dashNamedPages(pages: readonly PageNode[]): Promise<PageNode[]> {
+  if (figma.editorType !== 'figma') return [];
+  const found: PageNode[] = [];
+  for (const page of pages) {
+    if (page.isPageDivider || !isDividerName(page.name)) continue;
+    await page.loadAsync();
+    if (page.children.length === 0) found.push(page);
+  }
+  return found;
+}
+
+/** "Replaced page '––––––––' with a divider". */
+export const dividerReplacedLine = (name: string) => `Replaced page '${name.trim()}' with a divider`;
+
+/**
+ * Replaces each page (see dashNamedPages) with a Figma divider in its place. Moves off
+ * the current page first if it's one of them. Returns the report lines, also for what
+ * Figma refused (that page stays).
+ */
+export async function replaceWithDividers(pages: readonly PageNode[]): Promise<string[]> {
+  const lines: string[] = [];
+  if (pages.includes(figma.currentPage)) {
+    const other = figma.root.children.find((page) => !pages.includes(page) && !page.isPageDivider);
+    if (other) await figma.setCurrentPageAsync(other).catch((error) => console.warn("Couldn't switch pages", error));
+  }
+  for (const page of pages) {
+    const name = page.name;
+    let divider: PageNode | null = null;
+    try {
+      divider = figma.createPageDivider();
+      figma.root.insertChild(figma.root.children.indexOf(page), divider);
+      page.remove();
+      lines.push(dividerReplacedLine(name));
+    } catch (error) {
+      if (divider && !divider.removed) divider.remove();
+      lines.push(`Couldn't replace page '${name.trim()}' with a divider: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return lines;
 }
 
 /**
