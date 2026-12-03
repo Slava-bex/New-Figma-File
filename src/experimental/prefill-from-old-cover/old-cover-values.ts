@@ -92,9 +92,12 @@ async function oldCoverLayers(): Promise<SceneNode[]> {
 /** Unfilled defaults of old covers' titles. */
 const DEFAULT_TITLES = ['naamdocument', 'documentname', 'title', 'titel', 'maintitle'];
 
-/** `text` as a title, if it passes the form's title checks and isn't an unfilled default ("Naam document", "[Title]"). */
+/**
+ * `text` as a title, with em dashes ("—") as hyphens ("-"), if it passes the form's title
+ * checks and isn't an unfilled default ("Naam document", "[Title]").
+ */
 function asTitle(text: string): string | undefined {
-  const title = cleanText(text, Infinity);
+  const title = cleanText(text, Infinity).replace(/—/g, '-');
   if (DEFAULT_TITLES.includes(nameForMatching(title)) || /^\[.*\]$/.test(title)) return undefined;
   return title.length >= LIMITS.name.min && title.length <= LIMITS.name.max ? title : undefined;
 }

@@ -633,7 +633,7 @@
       <!-- Stays at the bottom of the window when the form is taller than it (see .sticky-actions). -->
       <div class="sticky-actions">
         <!-- TEMPORARY: clean-up-button (start)
-             Only shown when CLEAN_UP_BUTTON is on in code.ts: runs only the clean-up of the existing
+             Only shown with CLEAN_UP_BOX_ON_FORM (here) or CLEAN_UP_BOX_ON_DONE (done page) in code.ts: runs only the clean-up of the existing
              pages for the selected template, without building anything (see src/create/clean-up.ts).
              Here above Create, and moved to the done page by placeCleanUpTool. -->
         <aside id="clean-up-tool" class="dev-panel" hidden>
@@ -1483,7 +1483,7 @@
     // EXPERIMENTAL: prefill-from-old-cover (end)
 
     // TEMPORARY: clean-up-button (start)
-    // "Clean up" box (CLEAN_UP_BUTTON in code.ts): in the form's bottom bar, and on the done
+    // "Clean up" box (CLEAN_UP_BOX_ON_FORM, CLEAN_UP_BOX_ON_DONE in code.ts): in the form's bottom bar, and on the done
     // page (one box, moved by placeCleanUpTool). Clean up runs only the clean-up of the
     // existing pages for the selected template; Check lists what it would do, changing
     // nothing. Both use the template and values of the form as they are (nothing is
@@ -1501,7 +1501,6 @@
       showCleanUpRunning(check);
       post({ type: 'clean-up', data, check });
     }
-    // Also when the plugin runs Check by itself, after Create.
     function showCleanUpRunning(check) {
       for (const button of cleanUpButtons()) button.setAttribute('disabled', '');
       $('#clean-up-status').textContent = check ? 'Checking…' : 'Cleaning up…';
@@ -1520,14 +1519,14 @@
         }),
       );
     }
-    // Puts the box on `step` ('form': above Create, or 'done': at the end), as it was before any run.
-    // On the form only with CLEAN_UP_BOX_ON_FORM (code.ts), for testing.
-    let cleanUpEnabled = false;
+    // Puts the box on `step` ('form': above Create, or 'done': above "Re-create file structure"), as it was before any run.
+    // Shown there with CLEAN_UP_BOX_ON_FORM or CLEAN_UP_BOX_ON_DONE (code.ts), each on its own.
+    let cleanUpOnDone = false;
     let cleanUpOnForm = false;
     function placeCleanUpTool(step) {
       if (step === 'form') stepDetails.querySelector('.sticky-actions').prepend(cleanUpTool);
-      else $('#step-done').append(cleanUpTool);
-      cleanUpTool.hidden = !cleanUpEnabled || (step === 'form' && !cleanUpOnForm);
+      else $('#create-again').before(cleanUpTool);
+      cleanUpTool.hidden = step === 'form' ? !cleanUpOnForm : !cleanUpOnDone;
       $('#clean-up-status').textContent = CLEAN_UP_NOTE;
       $('#clean-up-report').replaceChildren();
     }
@@ -1603,7 +1602,6 @@
       }
       if (msg?.type === 'old-cover-values') prefillFromOldCover(msg.values ?? {});
       // EXPERIMENTAL: prefill-from-old-cover (end)
-      if (msg?.type === 'clean-up-started') showCleanUpRunning(!!msg.check); // TEMPORARY: clean-up-button
       if (msg?.type === 'clean-up-result') showCleanUpReport(!!msg.check, msg.lines ?? []); // TEMPORARY: clean-up-button
       // The plugin shows the error itself; just make the form usable again.
       if (msg?.type === 'create-failed') setCreating(false);
@@ -1634,9 +1632,9 @@
       projectInfoEnabled = !!msg.features?.projectInfoBox; // EXPERIMENTAL: prefill-from-old-cover
       prefillDebugEnabled = !!msg.features?.debugPrefill; // EXPERIMENTAL: prefill-from-old-cover
       // TEMPORARY: clean-up-button (start)
-      cleanUpEnabled = !!msg.features?.cleanUpBox;
+      cleanUpOnDone = !!msg.features?.cleanUpBoxOnDone;
       cleanUpOnForm = !!msg.features?.cleanUpBoxOnForm;
-      $('#clean-up-tool').hidden = !cleanUpEnabled || !cleanUpOnForm; // it starts on the form
+      $('#clean-up-tool').hidden = !cleanUpOnForm; // it starts on the form
       // TEMPORARY: clean-up-button (end)
       debugEnabled = !!msg.features?.debug;
       // FigJam: never a File type list; the (only) FigJam template's form right away, without a slide-in.

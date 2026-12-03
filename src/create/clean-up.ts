@@ -1,5 +1,5 @@
 // Create's clean-up of the file's existing pages, on its own, without building anything
-// (the Clean up box: CLEAN_UP_BUTTON in code.ts). First works out everything it would
+// (CLEAN_UP_BOX_ON_DONE and CLEAN_UP_AFTER_CREATE in code.ts). First works out everything it would
 // do, changing nothing (planCleanUp): Check shows that, Clean up then does it.
 //
 // What it does, for the form's template:
@@ -51,7 +51,7 @@ interface CleanUpPlan {
 
 /** Check: what Clean up would do for `data`'s template, in its report's words. Changes nothing. */
 /**
- * Whether the file is worth the Clean up box (CLEAN_UP_BUTTON in code.ts): for now only
+ * Whether the file is worth Clean up (CLEAN_UP_BOX_ON_DONE, CLEAN_UP_AFTER_CREATE in code.ts): for now only
  * files with old plugin leftovers, by page name (see src/temporary/old-file-leftovers).
  * Without that rule, every file.
  */

@@ -1,7 +1,8 @@
 // Temporary, for old files: the pages an old plugin version created that nobody used
 // (old-placeholders.ts lists them and their placeholder content). Only works out what
 // to do; the clean-up (src/create/clean-up.ts) shows it (Check) or does it (Clean up).
-// For now only the Clean up box (CLEAN_UP_BUTTON in code.ts) runs it, not Create.
+// Create itself doesn't run it; the Clean up box (CLEAN_UP_BOX_ON_DONE in code.ts) and the Clean up
+// right after Create (CLEAN_UP_AFTER_CREATE) do.
 //
 // First, before the template's pages are matched, an old "Ready for Dev" page's only
 // subpage with real content can become the main design page (see ready-for-dev.ts).

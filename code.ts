@@ -60,7 +60,6 @@ const DEBUG_WINDOW_POSITION = false;
 // For files with an old cover, Figma only: pre-fills the form from the old cover, and
 // after Create, fills the new cover's Project Info from the old one: its Project Team and additional links (reported on
 // the done page). See src/experimental/prefill-from-old-cover (also for how to remove it).
-// Turn off before publishing.
 const PREFILL_FROM_OLD_COVER = true;
 // Only with PREFILL_FROM_OLD_COVER: shows a "Pre-fill debug" box on the form (what was read
 // from the old cover, and what the form did with it), and a "Fill project info" box to
@@ -69,18 +68,21 @@ const DEBUG_PREFILL = false;
 // EXPERIMENTAL: prefill-from-old-cover (end)
 
 // TEMPORARY: clean-up-button (start)
-// Figma only, and only in files with old plugin leftovers (by page name, decided on
-// launch; see worthCleaningUp in src/create/clean-up.ts): shows a "Clean up" box on the
-// done page (and with CLEAN_UP_BOX_ON_FORM, on the form too). Its Clean up
-// button runs only the clean-up of the existing pages for the selected template, without
+// Clean up: only the clean-up of the existing pages for the selected template, without
 // building anything (see src/create/clean-up.ts); that includes removing old plugin
-// leftovers (src/temporary/old-file-leftovers, which Create doesn't do for now). Its
-// Check button lists everything Clean up would do, without changing anything. Check also
-// runs by itself after Create, into the box on the done page.
-const CLEAN_UP_BUTTON = true;
-// Only with CLEAN_UP_BUTTON, for testing: the box also above Create on the form, to run
-// the clean-up without building. Turn off before publishing.
+// leftovers (src/temporary/old-file-leftovers, which Create itself doesn't do). Each
+// flag works on its own; all: Figma only, and only in files with old plugin leftovers
+// (by page name, decided on launch; see worthCleaningUp in src/create/clean-up.ts).
+// - CLEAN_UP_BOX_ON_DONE: shows a "Clean up" box on the done page. Its Clean up button
+//   runs Clean up; its Check button lists everything Clean up would do, without
+//   changing anything.
+// - CLEAN_UP_BOX_ON_FORM: the same box above Create on the form, to run the clean-up
+//   without building. For testing: turn off before publishing.
+// - CLEAN_UP_AFTER_CREATE: runs Clean up by itself right after Create; what it did is
+//   listed with Create's clean-up actions on the done page, not in the box.
+const CLEAN_UP_BOX_ON_DONE = false;
 const CLEAN_UP_BOX_ON_FORM = false;
+const CLEAN_UP_AFTER_CREATE = true;
 
 /**
  * The Clean up box's Check (changes nothing) or Clean up, as report lines. Never throws:
@@ -99,6 +101,16 @@ async function cleanUpReport(check: boolean, data: NewFileData | string): Promis
   console.log(`${check ? 'Check' : 'Clean up'}:\n${lines.join('\n')}`);
   return lines;
 }
+
+/** Clean up right after Create: what it did (nothing: no lines). Never throws: a problem is a line. */
+async function runCleanUpAfterCreate(data: NewFileData): Promise<string[]> {
+  try {
+    return await cleanUpFile(data);
+  } catch (error) {
+    console.error(error);
+    return [`Couldn't clean up: ${error instanceof Error ? error.message : String(error)}`];
+  }
+}
 // TEMPORARY: clean-up-button (end)
 
 async function sendDebug(extra: Record<string, unknown> = {}) {
@@ -112,7 +124,13 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
   const editor = figma.editorType;
   const capture = CAPTURE && editor === 'figma';
   const prefillFromOldCover = PREFILL_FROM_OLD_COVER && editor === 'figma'; // EXPERIMENTAL: prefill-from-old-cover
-  const cleanUpButton = CLEAN_UP_BUTTON && editor === 'figma' && worthCleaningUp(); // TEMPORARY: clean-up-button (decided on launch)
+  // TEMPORARY: clean-up-button (start)
+  // Decided on launch; the file is only looked at when any flag is on.
+  const worthCleaningUpHere = (CLEAN_UP_BOX_ON_DONE || CLEAN_UP_BOX_ON_FORM || CLEAN_UP_AFTER_CREATE) && editor === 'figma' && worthCleaningUp();
+  const cleanUpBoxOnDone = CLEAN_UP_BOX_ON_DONE && worthCleaningUpHere;
+  const cleanUpBoxOnForm = CLEAN_UP_BOX_ON_FORM && worthCleaningUpHere;
+  const cleanUpAfterCreate = CLEAN_UP_AFTER_CREATE && worthCleaningUpHere;
+  // TEMPORARY: clean-up-button (end)
 
   // Only problems with the template set as a whole show on open. A single
   // template's problems show when Create is clicked for it (see createFile).
@@ -154,8 +172,8 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
           debug: DEBUG,
           projectInfoBox: prefillFromOldCover && DEBUG_PREFILL, // EXPERIMENTAL: prefill-from-old-cover
           debugPrefill: prefillFromOldCover && DEBUG_PREFILL, // EXPERIMENTAL: prefill-from-old-cover
-          cleanUpBox: cleanUpButton, // TEMPORARY: clean-up-button
-          cleanUpBoxOnForm: cleanUpButton && CLEAN_UP_BOX_ON_FORM, // TEMPORARY: clean-up-button
+          cleanUpBoxOnDone, // TEMPORARY: clean-up-button
+          cleanUpBoxOnForm, // TEMPORARY: clean-up-button
         },
         // The UI animates the window height within these bounds.
         window: { min: MIN_HEIGHT, max: MAX_HEIGHT },
@@ -222,7 +240,7 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
     // The Clean up box: Check (changes nothing) or Clean up. The report gets everything;
     // never stops the plugin. The form's values only fill page names like "[Title]", so
     // nothing is required.
-    if (msg.type === 'clean-up' && cleanUpButton) {
+    if (msg.type === 'clean-up' && (cleanUpBoxOnDone || cleanUpBoxOnForm)) {
       const data = sanitize(msg.data, unavailable[msg.data.fileType] ?? [], { complete: false });
       const lines = await cleanUpReport(msg.check, data);
       figma.ui.postMessage({ type: 'clean-up-result', check: msg.check, lines });
@@ -270,7 +288,19 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
       await sendDebug({ lastSave: saveResult });
 
       try {
-        const { fileName, changed, skipped, warnings, cleanup, backedUp } = await createFile(data, { onZoomed: () => void moveToRightCenter() });
+        const result = await createFile(data, { onZoomed: () => void moveToRightCenter() });
+        // TEMPORARY: clean-up-button (start)
+        // Then Clean up, as if its button was clicked (also removing old plugin leftovers).
+        // What it did joins Create's own clean-up actions on the done page (the Clean up
+        // box only shows its own runs). It saves its own backup first ("Before clean-up"),
+        // so it can be undone apart from Create.
+        if (cleanUpAfterCreate) {
+          const lines = await runCleanUpAfterCreate(data);
+          result.cleanup.push(...lines);
+          if (lines.length) result.changed = true;
+        }
+        // TEMPORARY: clean-up-button (end)
+        const { fileName, changed, skipped, warnings, cleanup, backedUp } = result;
         if (cleanup.length) console.log(`Clean-up actions:\n${cleanup.join('\n')}`);
         if (warnings.length) console.warn(`Template warnings:\n${warnings.join('\n')}`);
         // The plugin stays open on the "created" screen, which lists the warnings (e.g.
@@ -278,13 +308,6 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
         // (Figma and FigJam alike).
         const named = figma.root.name.trim() === fileName;
         figma.ui.postMessage({ type: 'created', fileName: named ? null : fileName, changed, skipped, warnings, cleanup, backedUp });
-        // TEMPORARY: clean-up-button (start)
-        // Then Check, into the Clean up box on the done page: what Clean up would still do.
-        if (cleanUpButton) {
-          figma.ui.postMessage({ type: 'clean-up-started', check: true });
-          figma.ui.postMessage({ type: 'clean-up-result', check: true, lines: await cleanUpReport(true, data) });
-        }
-        // TEMPORARY: clean-up-button (end)
         // EXPERIMENTAL: prefill-from-old-cover (start)
         // Then fills the new cover's Project Info (team, additional links) from the old cover, without holding up
         // the done page; what it did is added to the done page (nothing if there was nothing to do).
