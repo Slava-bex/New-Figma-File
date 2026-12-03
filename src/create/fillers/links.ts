@@ -1,5 +1,6 @@
 // Filler "links": puts the GitHub issue into the cover's GitHub project link
-// (a Project Link set to Source=GitHub), if the placed content has one.
+// (a Project Link set to Source=GitHub), if the placed content has one: "Issue #1234",
+// then "Link", linked to the issue.
 //
 // Components and layers are found by id (see src/library.ts).
 
@@ -15,9 +16,9 @@ export const fillLinks: Filler = async (root, data) => {
     const label = textLayerById(link, GITHUB_LINK.layers.label);
     const url = textLayerById(link, GITHUB_LINK.layers.url);
 
-    const [, repo, number] = data.githubIssueUrl.match(/github\.com\/[^/]+\/([^/]+)\/issues\/(\d+)/) ?? [];
-    await setText(label, 'GitHub issue');
-    await setText(url, repo ? `${repo}#${number}` : data.githubIssueUrl);
+    const [, number] = data.githubIssueUrl.match(/\/issues\/(\d+)/) ?? [];
+    await setText(label, number ? `Issue #${number}` : 'GitHub issue');
+    await setText(url, 'Link');
     setLink(url, data.githubIssueUrl);
     break; // Only the first GitHub link.
   }

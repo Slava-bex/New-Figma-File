@@ -1,8 +1,9 @@
 // Experimental (PREFILL_FROM_OLD_COVER in code.ts), for files whose old cover is in an "OLD
 // Thumbnail" section on the thumbnail page, as Create leaves them after cleaning up:
-// - "Fill project team" (this file): adds the old cover's people to the new cover's
-//   Project Team. A box on the done page, and on the File type step while the file
-//   has an old cover (old-cover-detection.ts).
+// - "Fill project info" (this file): adds the old cover's people to the new cover's
+//   Project Team, and its additional links (additional-links.ts). Runs after Create;
+//   also from a box on the done page, and on the File type step while the file has an
+//   old cover (old-cover-detection.ts), with DEBUG_PREFILL.
 // - Pre-filling the form with the old cover's title, contributors, product and GitHub
 //   issue link (old-cover-values.ts), also for old files Create hasn't cleaned up yet.
 //
@@ -23,6 +24,8 @@ import { isOldThumbnailSection, thumbnailPages } from '../../thumbnail-page';
 import { employeeName, isPlaceholder, PROJECT_INFO, TEAMS, type Team } from './components';
 import { matchPerson, samePerson, splitNames, type Person } from './match-people';
 import { thumbnailPageWithOldCover } from './old-cover-detection';
+import { fillAdditionalLinks } from './additional-links';
+import { loadFontsOf } from './fonts';
 import { contributorsTexts, oldCover, oldTeamMembers, type OldMember } from './sources';
 
 export { watchOldCover } from './old-cover-detection';
@@ -48,12 +51,12 @@ interface Addition extends Person {
 }
 
 /**
- * Fills the new cover's Project Team. Returns what happened, one line each.
+ * Fills the new cover's Project Info from the old cover: its Project Team, then its
+ * additional links (additional-links.ts). Returns what happened, one line each.
  * `auto`: run by itself after Create, so it stays quiet (no lines) when there's nothing
- * to do: no thumbnail page or Project Info (e.g. the Blank template), or no people found.
+ * to do: no thumbnail page or Project Info (e.g. the Blank template), or nothing found.
  */
-export async function fillProjectTeam({ auto = false } = {}): Promise<string[]> {
-  const report: string[] = [];
+export async function fillProjectInfo({ auto = false } = {}): Promise<string[]> {
   // The thumbnail page with the old cover, or else the first thumbnail page.
   const page = (await thumbnailPageWithOldCover()) ?? thumbnailPages()[0];
   if (!page) return auto ? [] : ["Couldn't find the thumbnail page (a page named 'Thumbnail' or 'Cover')"];
@@ -63,6 +66,17 @@ export async function fillProjectTeam({ auto = false } = {}): Promise<string[]> 
   if (typeof projectInfo === 'string') return auto ? [] : [projectInfo];
   const old = oldCover(page, topLevelOf(projectInfo));
 
+  const team = await fillProjectTeam(projectInfo, old, auto).catch((error) => [`Couldn't fill the project team: ${messageOf(error)}`]);
+  const links = await fillAdditionalLinks(projectInfo, old, auto).catch((error) => [`Couldn't add the additional links: ${messageOf(error)}`]);
+  return [...team, ...links];
+}
+
+/**
+ * Fills the new cover's Project Team (see the top of this file). Returns what happened,
+ * one line each; with `auto`, nothing when it found nobody.
+ */
+async function fillProjectTeam(projectInfo: InstanceNode, old: readonly SceneNode[], auto: boolean): Promise<string[]> {
+  const report: string[] = [];
   const targets: TargetTeam[] = [];
   for (const team of TEAMS) {
     try {
@@ -226,16 +240,6 @@ async function addToTeam(target: TargetTeam, additions: Addition[], problems: st
     }
   }
   return added.length ? `${team.heading}: added ${added.join(', ')}` : null;
-}
-
-/** Loads the fonts of a component or instance's texts, so it can be placed (fonts that can't load are skipped). */
-async function loadFontsOf(node: ComponentNode | InstanceNode) {
-  const fonts = new Map<string, FontName>();
-  for (const text of node.findAllWithCriteria({ types: ['TEXT'] })) {
-    const names = typeof text.fontName === 'symbol' ? text.getRangeAllFontNames(0, text.characters.length) : [text.fontName];
-    for (const font of names) fonts.set(`${font.family}\n${font.style}`, font);
-  }
-  await Promise.allSettled([...fonts.values()].map((font) => figma.loadFontAsync(font)));
 }
 
 /** The layer on the page that `node` is in, e.g. the cover frame around a Project Info. */

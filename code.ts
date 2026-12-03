@@ -9,22 +9,36 @@ import {
   saveContributorName,
 } from './src/contributor-memory';
 import { createFile } from './src/create';
+import { checkCleanUp, cleanUpFile, worthCleaningUp } from './src/create/clean-up'; // TEMPORARY: clean-up-button
 import { unavailableFields } from './src/availability';
-import { fillProjectTeam, readOldCoverValues, watchOldCover } from './src/experimental/prefill-from-old-cover'; // EXPERIMENTAL: prefill-from-old-cover
+import { fillProjectInfo, readOldCoverValues, watchOldCover } from './src/experimental/prefill-from-old-cover'; // EXPERIMENTAL: prefill-from-old-cover
 import { sanitize } from './src/sanitize';
 import { fileNameFor } from './src/placeholders';
 import { checkTemplates, findTemplate, templateSummaries } from './src/templates';
 import type { FileType, FormField, NewFileData } from './src/types';
 import { DISPLAY_VERSION, PLUGIN_NAME } from './src/version';
+import {
+  debugWindowPosition,
+  type FigmaWindow,
+  INITIAL_HEIGHT,
+  MAX_HEIGHT,
+  MIN_HEIGHT,
+  moveToRightCenter,
+  rememberFigmaWindow,
+  rememberLaunchPosition,
+  centerPosition,
+  WIDTH,
+} from './src/window-position';
 
 type UIMessage =
-  | { type: 'ready' }
+  | { type: 'ready'; figmaWindow?: FigmaWindow }
   | { type: 'create-file'; data: NewFileData }
   | { type: 'open-url'; url: string }
   | { type: 'resize'; height: number }
   | { type: 'debug-clear-contributor' }
   | { type: 'debug-file-name'; data: NewFileData }
-  | { type: 'fill-project-team' } // EXPERIMENTAL: prefill-from-old-cover
+  | { type: 'fill-project-info' } // EXPERIMENTAL: prefill-from-old-cover
+  | { type: 'clean-up'; data: NewFileData; check: boolean } // TEMPORARY: clean-up-button
   | { type: 'capture-file' };
 
 // Shows a "Capture this file as JSON template" tool on the File type step: turns the
@@ -38,42 +52,58 @@ const CAPTURE = false;
 // Turn off before publishing.
 const DEBUG = false;
 
+// Logs where the plugin window is placed (see src/window-position.ts) to the console.
+// Turn off before publishing.
+const DEBUG_WINDOW_POSITION = false;
+
 // EXPERIMENTAL: prefill-from-old-cover (start)
 // For files with an old cover, Figma only: pre-fills the form from the old cover, and
-// after Create, adds the old cover's people to the new cover's Project Team (reported on
+// after Create, fills the new cover's Project Info from the old one: its Project Team and additional links (reported on
 // the done page). See src/experimental/prefill-from-old-cover (also for how to remove it).
 // Turn off before publishing.
 const PREFILL_FROM_OLD_COVER = true;
 // Only with PREFILL_FROM_OLD_COVER: shows a "Pre-fill debug" box on the form (what was read
-// from the old cover, and what the form did with it), and a "Fill project team" box to
+// from the old cover, and what the form did with it), and a "Fill project info" box to
 // run the team filling by hand, with its report in that box. Turn off before publishing.
 const DEBUG_PREFILL = false;
 // EXPERIMENTAL: prefill-from-old-cover (end)
 
+// TEMPORARY: clean-up-button (start)
+// Figma only, and only in files with old plugin leftovers (by page name, decided on
+// launch; see worthCleaningUp in src/create/clean-up.ts): shows a "Clean up" box on the
+// done page (and with CLEAN_UP_BOX_ON_FORM, on the form too). Its Clean up
+// button runs only the clean-up of the existing pages for the selected template, without
+// building anything (see src/create/clean-up.ts); that includes removing old plugin
+// leftovers (src/temporary/old-file-leftovers, which Create doesn't do for now). Its
+// Check button lists everything Clean up would do, without changing anything. Check also
+// runs by itself after Create, into the box on the done page.
+const CLEAN_UP_BUTTON = true;
+// Only with CLEAN_UP_BUTTON, for testing: the box also above Create on the form, to run
+// the clean-up without building. Turn off before publishing.
+const CLEAN_UP_BOX_ON_FORM = false;
+
+/**
+ * The Clean up box's Check (changes nothing) or Clean up, as report lines. Never throws:
+ * a problem (also `data` being a sanitize error) is a line too.
+ */
+async function cleanUpReport(check: boolean, data: NewFileData | string): Promise<string[]> {
+  let lines: string[];
+  try {
+    if (typeof data === 'string') throw new Error(data);
+    lines = check ? await checkCleanUp(data) : await cleanUpFile(data);
+    if (lines.length === 0) lines = ['Nothing to clean up'];
+  } catch (error) {
+    console.error(error);
+    lines = [`Couldn't ${check ? 'check' : 'clean up'}: ${error instanceof Error ? error.message : String(error)}`];
+  }
+  console.log(`${check ? 'Check' : 'Clean up'}:\n${lines.join('\n')}`);
+  return lines;
+}
+// TEMPORARY: clean-up-button (end)
+
 async function sendDebug(extra: Record<string, unknown> = {}) {
   if (!DEBUG) return;
   figma.ui.postMessage({ type: 'debug', info: { ...(await contributorMemoryDebugInfo()), ...extra } });
-}
-
-// Matches the CSS `zoom` on :root in ui.html, so the window grows with the UI.
-const UI_SCALE = 1.15;
-const WIDTH = Math.round(360 * UI_SCALE);
-// The window follows the content height, within these bounds (content scrolls beyond the max).
-const MIN_HEIGHT = 120;
-const MAX_HEIGHT = 600;
-const INITIAL_HEIGHT = 260;
-
-/** The plugin window's distance from the top of the canvas area, in screen pixels. */
-const TOP_OFFSET = 120;
-
-/**
- * Where the plugin window opens: centered horizontally on the visible canvas,
- * TOP_OFFSET below its top edge. Its top-left corner, in canvas coordinates
- * (screen pixels are divided by the zoom).
- */
-function launchPosition() {
-  const { center, bounds, zoom } = figma.viewport;
-  return { x: Math.round(center.x - WIDTH / 2 / zoom), y: Math.round(bounds.y + TOP_OFFSET / zoom) };
 }
 
 // Figma design files get the full plugin; FigJam gets only its own template
@@ -82,6 +112,7 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
   const editor = figma.editorType;
   const capture = CAPTURE && editor === 'figma';
   const prefillFromOldCover = PREFILL_FROM_OLD_COVER && editor === 'figma'; // EXPERIMENTAL: prefill-from-old-cover
+  const cleanUpButton = CLEAN_UP_BUTTON && editor === 'figma' && worthCleaningUp(); // TEMPORARY: clean-up-button (decided on launch)
 
   // Only problems with the template set as a whole show on open. A single
   // template's problems show when Create is clicked for it (see createFile).
@@ -96,8 +127,10 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
     title: editor === 'figjam' ? 'Insert thumbnail' : PLUGIN_NAME,
     width: WIDTH,
     height: INITIAL_HEIGHT,
-    position: launchPosition(),
+    position: centerPosition(), // later right-center (see src/window-position.ts)
   });
+  debugWindowPosition(DEBUG_WINDOW_POSITION);
+  rememberLaunchPosition();
 
   // Per template, the form fields it can't fill (see src/availability.ts).
   let unavailable: Record<FileType, FormField[]> = {};
@@ -107,6 +140,7 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
   figma.ui.onmessage = async (msg: UIMessage) => {
     // The UI asks for its initial values once its script has loaded.
     if (msg.type === 'ready') {
+      rememberFigmaWindow(msg.figmaWindow);
       const contributors = await loadContributorName();
       figma.ui.postMessage({
         type: 'init',
@@ -118,8 +152,10 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
         features: {
           capture,
           debug: DEBUG,
-          projectTeamBox: prefillFromOldCover && DEBUG_PREFILL, // EXPERIMENTAL: prefill-from-old-cover
+          projectInfoBox: prefillFromOldCover && DEBUG_PREFILL, // EXPERIMENTAL: prefill-from-old-cover
           debugPrefill: prefillFromOldCover && DEBUG_PREFILL, // EXPERIMENTAL: prefill-from-old-cover
+          cleanUpBox: cleanUpButton, // TEMPORARY: clean-up-button
+          cleanUpBoxOnForm: cleanUpButton && CLEAN_UP_BOX_ON_FORM, // TEMPORARY: clean-up-button
         },
         // The UI animates the window height within these bounds.
         window: { min: MIN_HEIGHT, max: MAX_HEIGHT },
@@ -127,7 +163,7 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
       // EXPERIMENTAL: prefill-from-old-cover (start)
       // On open, and whenever that changes: whether the file has an "OLD Thumbnail"
       // section on its thumbnail page (the File type step then shows "Fill project
-      // team"), and, until the first Create, the old cover's values to pre-fill the form
+      // info"), and, until the first Create, the old cover's values to pre-fill the form
       // with (also from an old file Create hasn't cleaned up yet, and again when the
       // thumbnail page's layers change; the UI only fills fields the user hasn't edited).
       if (prefillFromOldCover && !watchingOldCover) {
@@ -168,19 +204,31 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
 
     // EXPERIMENTAL: prefill-from-old-cover (start)
     // Never stops the plugin; everything goes into the box's report.
-    if (msg.type === 'fill-project-team' && prefillFromOldCover) {
+    if (msg.type === 'fill-project-info' && prefillFromOldCover) {
       let lines: string[];
       try {
-        lines = await fillProjectTeam();
+        lines = await fillProjectInfo();
       } catch (error) {
         console.error(error);
-        lines = [`Couldn't fill the project team: ${error instanceof Error ? error.message : String(error)}`];
+        lines = [`Couldn't fill the project info: ${error instanceof Error ? error.message : String(error)}`];
       }
-      console.log(`Fill project team:\n${lines.join('\n')}`);
-      figma.ui.postMessage({ type: 'project-team-result', lines });
+      console.log(`Fill project info:\n${lines.join('\n')}`);
+      figma.ui.postMessage({ type: 'project-info-result', lines });
       return;
     }
     // EXPERIMENTAL: prefill-from-old-cover (end)
+
+    // TEMPORARY: clean-up-button (start)
+    // The Clean up box: Check (changes nothing) or Clean up. The report gets everything;
+    // never stops the plugin. The form's values only fill page names like "[Title]", so
+    // nothing is required.
+    if (msg.type === 'clean-up' && cleanUpButton) {
+      const data = sanitize(msg.data, unavailable[msg.data.fileType] ?? [], { complete: false });
+      const lines = await cleanUpReport(msg.check, data);
+      figma.ui.postMessage({ type: 'clean-up-result', check: msg.check, lines });
+      return;
+    }
+    // TEMPORARY: clean-up-button (end)
 
     if (msg.type === 'debug-clear-contributor') {
       await clearContributorName();
@@ -222,7 +270,7 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
       await sendDebug({ lastSave: saveResult });
 
       try {
-        const { fileName, changed, skipped, warnings, cleanup, backedUp } = await createFile(data);
+        const { fileName, changed, skipped, warnings, cleanup, backedUp } = await createFile(data, { onZoomed: () => void moveToRightCenter() });
         if (cleanup.length) console.log(`Clean-up actions:\n${cleanup.join('\n')}`);
         if (warnings.length) console.warn(`Template warnings:\n${warnings.join('\n')}`);
         // The plugin stays open on the "created" screen, which lists the warnings (e.g.
@@ -230,15 +278,22 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
         // (Figma and FigJam alike).
         const named = figma.root.name.trim() === fileName;
         figma.ui.postMessage({ type: 'created', fileName: named ? null : fileName, changed, skipped, warnings, cleanup, backedUp });
+        // TEMPORARY: clean-up-button (start)
+        // Then Check, into the Clean up box on the done page: what Clean up would still do.
+        if (cleanUpButton) {
+          figma.ui.postMessage({ type: 'clean-up-started', check: true });
+          figma.ui.postMessage({ type: 'clean-up-result', check: true, lines: await cleanUpReport(true, data) });
+        }
+        // TEMPORARY: clean-up-button (end)
         // EXPERIMENTAL: prefill-from-old-cover (start)
-        // Then fills the new cover's Project Team from the old cover, without holding up
+        // Then fills the new cover's Project Info (team, additional links) from the old cover, without holding up
         // the done page; what it did is added to the done page (nothing if there was nothing to do).
         if (prefillFromOldCover) {
-          fillProjectTeam({ auto: true })
+          fillProjectInfo({ auto: true })
             .then((lines) => {
-              if (lines.length) figma.ui.postMessage({ type: 'project-team-auto', lines });
+              if (lines.length) figma.ui.postMessage({ type: 'project-info-auto', lines });
             })
-            .catch((error) => console.warn("Couldn't fill the project team", error));
+            .catch((error) => console.warn("Couldn't fill the project info", error));
         }
         // EXPERIMENTAL: prefill-from-old-cover (end)
       } catch (error) {

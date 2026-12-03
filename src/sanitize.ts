@@ -24,11 +24,17 @@ export function cleanGithubIssueUrl(value: unknown): string | null {
 
 // Returns sanitized data, or an error message if it can't be used. `unavailable`:
 // fields the thumbnail component can't show, which the form disables (dropped here too).
-export function sanitize(data: NewFileData, unavailable: readonly FormField[] = []): NewFileData | string {
+// `complete: false` (the clean-up, which only uses the values for page names): nothing
+// is required, and a GitHub issue URL that isn't valid is left out instead.
+export function sanitize(
+  data: NewFileData,
+  unavailable: readonly FormField[] = [],
+  { complete = true }: { complete?: boolean } = {},
+): NewFileData | string {
   const template = findTemplate(data.fileType);
   if (!template) return 'Unknown file type';
   const name = cleanText(data.name, LIMITS.name.max);
-  if (name.length < LIMITS.name.min) return `Name needs at least ${LIMITS.name.min} characters`;
+  if (complete && name.length < LIMITS.name.min) return `Name needs at least ${LIMITS.name.min} characters`;
 
   // Only keep the fields this template shows and the thumbnail can take.
   const fields = fieldsOf(template).filter((field) => !unavailable.includes(field));
@@ -46,13 +52,13 @@ export function sanitize(data: NewFileData, unavailable: readonly FormField[] = 
   }
   if (has('githubIssueUrl') && data.githubIssueUrl !== undefined) {
     const url = cleanGithubIssueUrl(data.githubIssueUrl);
-    if (url === null) return 'GitHub issue URL is not a valid issue link';
-    clean.githubIssueUrl = url;
+    if (url === null && complete) return 'GitHub issue URL is not a valid issue link';
+    if (url !== null) clean.githubIssueUrl = url;
   }
   if (has('products') && Array.isArray(data.products)) {
     clean.products = data.products.map((product) => cleanText(product, LIMITS.product)).filter(Boolean);
   }
-  for (const field of requiredFieldsOf(template)) {
+  for (const field of complete ? requiredFieldsOf(template) : []) {
     if (field === 'externalAccess') continue; // a switch; never required (requiredFieldsOf drops it)
     if (unavailable.includes(field)) continue; // disabled in the form, so it can't be filled in
     const value = clean[field];

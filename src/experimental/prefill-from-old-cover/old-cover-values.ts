@@ -1,8 +1,11 @@
 // Values from the file's old cover to pre-fill the form with (experimental, see
-// index.ts): its title, contributors, product(s) and GitHub issue link. The old cover is
+// index.ts): its title, description, contributors, product(s), external access and
+// GitHub issue link (description and external access only from a current thumbnail). The old cover is
 // what's in the "OLD Thumbnail" sections on the thumbnail page, or before Create has
 // cleaned up the file, the thumbnail page's content if it has no current thumbnail (what
-// Create would move into "OLD Thumbnail"). Hidden layers don't count.
+// Create would move into "OLD Thumbnail"). Without "OLD Thumbnail" sections but with a
+// current thumbnail, the values come from the new cover instead (e.g. to run Create again
+// on a file made with this plugin). Hidden layers don't count.
 //
 // Each value is read on its own, and only kept when it passes the form's own checks, so
 // pre-filling never shows a validation message. A value that can't be read is left
@@ -20,11 +23,15 @@ import { contributorsTexts, findByKeyOrName, isVisibleWithin } from './sources';
 export interface OldCoverValues {
   /** For the form's title field, whatever the template calls it (Project name, Feature name…). */
   name?: string;
+  /** The thumbnail's description, while it shows one. */
+  description?: string;
   /** As written on the old thumbnail, e.g. "Tom, Mustafa". */
   contributors?: string;
   /** As on the old cover, e.g. ["PMS"]; the form ticks the products it knows. */
   products?: string[];
   githubIssueUrl?: string;
+  /** The thumbnail's "Accessible Externally" switch. */
+  externalAccess?: boolean;
   /** Only with `trace`: where the product came from, one short line per candidate (for the debug box). */
   productTrace?: string[];
 }
@@ -52,19 +59,22 @@ export async function readOldCoverValues(trace = false): Promise<OldCoverValues>
     }
   }
   await read('name', () => oldTitle(old));
+  await read('description', () => oldDescription(old));
   await read('contributors', () => oldContributors(old));
   productTrace = trace ? [] : null;
   await read('products', () => oldProducts(old));
   if (productTrace) values.productTrace = productTrace;
   productTrace = null;
   await read('githubIssueUrl', () => oldGithubIssueUrl(old));
+  await read('externalAccess', () => oldExternalAccess(old));
   return values;
 }
 
 /**
- * The old cover's top-level layers: the "OLD Thumbnail" sections on the thumbnail page,
- * or else the first thumbnail page's content, unless it has a current thumbnail (then
- * it isn't old, as Create sees it too).
+ * The top-level layers to read the values from: the "OLD Thumbnail" sections on the
+ * thumbnail page, or else the first thumbnail page's content: the new cover (the layers
+ * with a current thumbnail) if it has one, or else all of it (the old cover, as Create
+ * sees it too).
  */
 async function oldCoverLayers(): Promise<SceneNode[]> {
   const cleanedUp = await thumbnailPageWithOldCover();
@@ -72,8 +82,9 @@ async function oldCoverLayers(): Promise<SceneNode[]> {
   for (const page of thumbnailPages()) {
     await page.loadAsync();
     if (page.children.length === 0) continue;
-    for (const node of page.children) if ((await findInstances(node, THUMBNAIL)).length) return [];
-    return [...page.children];
+    const newCover: SceneNode[] = [];
+    for (const node of page.children) if ((await findInstances(node, THUMBNAIL)).length) newCover.push(node);
+    return newCover.length ? newCover : [...page.children];
   }
   return [];
 }
@@ -134,9 +145,51 @@ function instancesAround(node: SceneNode, root: BaseNode): InstanceNode[] {
   return instances;
 }
 
-/** The old thumbnail's contributors as written ("Tom, Mustafa"), if they fit the form's field. */
-function oldContributors(old: SceneNode[]): string | undefined {
-  const [text] = contributorsTexts(old);
+/** The (visible) current thumbnails in `old`, in order. */
+async function visibleThumbnails(old: SceneNode[]): Promise<InstanceNode[]> {
+  const thumbnails: InstanceNode[] = [];
+  for (const root of old) {
+    for (const thumbnail of await findInstances(root, THUMBNAIL)) if (isVisibleWithin(thumbnail, root)) thumbnails.push(thumbnail);
+  }
+  return thumbnails;
+}
+
+/**
+ * A current thumbnail's description while it shows one (Show Description on), if it
+ * fits the form's field and isn't the component's unfilled default, "Description".
+ */
+async function oldDescription(old: SceneNode[]): Promise<string | undefined> {
+  for (const thumbnail of await visibleThumbnails(old)) {
+    if (booleanProperty(thumbnail, THUMBNAIL.properties.showDescription) !== true) continue;
+    const description = cleanText(textProperty(thumbnail, THUMBNAIL.properties.description) ?? '', Infinity);
+    if (description && nameForMatching(description) !== 'description' && description.length <= LIMITS.description) return description;
+  }
+  return undefined;
+}
+
+/** A current thumbnail's "Accessible Externally" switch. */
+async function oldExternalAccess(old: SceneNode[]): Promise<boolean | undefined> {
+  for (const thumbnail of await visibleThumbnails(old)) {
+    const accessible = booleanProperty(thumbnail, THUMBNAIL.properties.accessibleExternally);
+    if (accessible !== undefined) return accessible;
+  }
+  return undefined;
+}
+
+/**
+ * The thumbnail's contributors as written ("Tom, Mustafa"), if they fit the form's field:
+ * a (visible) current thumbnail's Contributors property while it shows them, or else an
+ * older thumbnail's contributors text.
+ */
+async function oldContributors(old: SceneNode[]): Promise<string | undefined> {
+  let text: string | undefined;
+  for (const thumbnail of await visibleThumbnails(old)) {
+    if (booleanProperty(thumbnail, THUMBNAIL.properties.showContributors) !== true) continue;
+    const contributors = textProperty(thumbnail, THUMBNAIL.properties.contributors);
+    // Not the component's unfilled default, "Name, Name".
+    if (contributors && !/^\s*name(\s*,\s*name)*\s*$/i.test(contributors)) text ??= contributors;
+  }
+  text ??= contributorsTexts(old)[0];
   const names = text ? splitNames(text).join(', ') : '';
   return names && names.length <= LIMITS.contributors ? names : undefined;
 }
@@ -209,6 +262,17 @@ function textProperty(instance: InstanceNode, id: string): string | undefined {
   try {
     const entry = Object.entries(instance.componentProperties).find(([key]) => key.endsWith(`#${id}`));
     return typeof entry?.[1].value === 'string' ? entry[1].value : undefined;
+  } catch (error) {
+    console.warn(`Couldn't read "${instance.name}"'s properties`, error);
+    return undefined;
+  }
+}
+
+/** A boolean property's value by its id (like textProperty), e.g. Show Contributors. */
+function booleanProperty(instance: InstanceNode, id: string): boolean | undefined {
+  try {
+    const entry = Object.entries(instance.componentProperties).find(([key]) => key.endsWith(`#${id}`));
+    return typeof entry?.[1].value === 'boolean' ? entry[1].value : undefined;
   } catch (error) {
     console.warn(`Couldn't read "${instance.name}"'s properties`, error);
     return undefined;

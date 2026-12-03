@@ -1,4 +1,4 @@
-// Where "Fill project team" finds an old cover's people, on the thumbnail page:
+// Where "Fill project info" finds an old cover's people, on the thumbnail page:
 // - an old Project Info (e.g. a cover from an earlier run): the employees in its teams,
 // - an old thumbnail's contributors text: the text next to a "deelnemers" or
 //   "contributors" label (e.g. "Tom, Mustafa"), whatever its layers are called, so

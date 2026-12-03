@@ -1,6 +1,6 @@
-// Whether the file has an old cover to fill the project team from: an "OLD Thumbnail"
+// Whether the file has an old cover to fill the project info from: an "OLD Thumbnail"
 // section on a thumbnail page (both recognised as in src/thumbnail-page.ts). The File
-// type step shows the "Fill project team" box only then, kept up to date while the
+// type step shows the "Fill project info" box only then, kept up to date while the
 // plugin is open (code.ts passes the changes on to the UI). Changes to the thumbnail
 // pages' layers are passed on too, so the form's pre-fill follows an old cover that's
 // placed or removed while the plugin is open.

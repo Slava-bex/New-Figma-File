@@ -1,5 +1,5 @@
 // How the file's thumbnail page and its "OLD Thumbnail" section are recognised. Used by
-// Create (cleaning up old thumbnail pages) and the experimental "Fill project team".
+// Create (cleaning up old thumbnail pages) and the experimental "Fill project info".
 
 import { nameForMatching } from './name-matching';
 

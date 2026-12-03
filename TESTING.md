@@ -9,7 +9,7 @@ Run through this before publishing, and after bigger changes. Use copies of real
 - [ ] Each template creates its pages in order, with dividers and subpages in the right place.
 - [ ] The thumbnail shows the title, description (shown only when filled in), contributors, product and data protection from the form.
 - [ ] Products: one known product, "Other" with a name, and several products (shows the names together). With no product selected, the pill is hidden.
-- [ ] A GitHub issue URL fills the cover's GitHub link (label, `repo#number`, clickable).
+- [ ] A GitHub issue URL fills the cover's GitHub link: "Issue #1234", then "Link", which opens the issue.
 - [ ] The file thumbnail is set (check the file browser).
 - [ ] The run ends on the thumbnail page, zoomed to fit everything with space around it, not on a divider.
 - [ ] Done page: "File structure created." without a backup line (the file was empty), and the suggested file name with a working Copy button.
@@ -32,6 +32,26 @@ Run through this before publishing, and after bigger changes. Use copies of real
 - [ ] An empty reused page gets the template's content and background.
 - [ ] An old "Thumbnail" or "Cover" page: its old content moves into an "OLD Thumbnail" section to the right of the new cover.
 - [ ] Old pages with fonts the plugin doesn't load (e.g. Caecilia LT Pro in Guest Portal): the run completes and the pages end up in template order. Anything Figma refuses to move is listed in clean-up ("Couldn't move…", "Kept old content…").
+<!-- TEMPORARY: clean-up-button (start) -->
+- [ ] Clean up box (on the done page; with `CLEAN_UP_BOX_ON_FORM` also above Create, for testing): **Clean up** does only the clean-up above (leading spaces, renames, extra dividers, page order), with the same report lines as Create. It creates no pages or dividers, doesn't take over "Page 1", and doesn't touch the cover, content or backgrounds. It stays on the current page.
+- [ ] A template page missing from the file (or a removed leftover page) between two dividers: one of them is removed, never two dividers in a row (nor one first or last). Running Clean up again removes nothing more.
+- [ ] No main design page in the file (e.g. "🚧 CONCEPT: …" deleted): the pages the template doesn't use stay where it would be, between its dividers. Right after Create or Clean up, **Check** reports nothing.
+- [ ] **Check** changes nothing and lists the same lines **Clean up** then shows (except what Figma refuses).
+- [ ] After Create, Check runs by itself: the done page's box shows "Checking…", then what Clean up would still do (e.g. old leftover pages), or "Nothing to clean up". Nothing is changed.
+- [ ] **Clean up** saves "Before clean-up" to Version history first (with the plugin name and version in the description). Both only list what they do (or would do), nothing that stays. On the form nothing is required: with no title, Project discovery's and Blank's main design page ("[Project name]", "[Title]") is just left as it is. On the done page they use the values just created with.
+<!-- TEMPORARY: clean-up-button (end) -->
+<!-- TEMPORARY: old-file-leftovers (start) -->
+- [ ] The Clean up box only shows in files with a top-level page named like one of the leftover pages (Design Decisions, Changelog, Research & Discovery, Prototypes, Playground, Marketing Visuals, Ready for Dev, Ready of Dev, Specs; loosely: "📐  Specs" counts) that no template has as a top-level page. So not for a Changelog page alone (the Living feature file has "📄 Change log"), nor for such a subpage. Decided on launch.
+- [ ] Old plugin leftovers (copy pages from the "EMPTY instances" file): Create leaves them alone. The Clean up box's **Clean up** removes untouched "Changelog", "Research & Discovery", "Prototypes", "Playground" and "Marketing Visuals" pages (with subpages) for a template that doesn't have them ("Removed empty page 'Playground' (with 2 subpages)"), also when you're on one of them.
+- [ ] Leftover pages whose content was deleted (no layers) are removed too.
+- [ ] A leftover page or subpage with anything added or changed (text in the Changelog instance, an extra frame, an image) stays, with its subpages. The console says why ("Keeping 'Playground': 'Brainstorm' has …").
+- [ ] Living feature file: the old "📝 Changelog" page is renamed to "📄 Change log" and kept, not removed.
+- [ ] "💻 Ready of Dev" (or "Ready for Dev") with untouched placeholders and one subpage "↪ Subpage" with real content, Living feature file or Project hand-off, no "💻 Design" page yet: the subpage becomes "💻 Design" ("Made 'Subpage' (subpage of 'Ready of Dev') the main design page '💻 Design'"), ends up in Design's place, and "Ready of Dev" is removed.
+- [ ] The same with a subpage of another name: it only loses its indent ("… a normal page"), and the parent is removed.
+- [ ] No promotion when the file already has "💻 Design", for Project discovery or Blank, when the parent has content of its own, or when it has 2+ subpages. When the subpage is untouched too, the whole group is removed as a leftover.
+<!-- TEMPORARY: old-file-leftovers (end) -->
+- [ ] No "OLD Thumbnail" section, but a new cover (a file made with this plugin, opened again): the form is pre-filled from the new cover's title, description (only while shown, not "Description"; its section opens), contributors (only while shown, not "Name, Name"), product, external access and GitHub link. <!-- EXPERIMENTAL: prefill-from-old-cover -->
+- [ ] Old cover with additional links (e.g. "FigJam" + "Link"): after Create, the new cover's Additional Link Container gets them in place of its placeholder, as the fitting variant ("FigJam" → Figma, otherwise None), with the old texts and URL; the done page shows "Additional links: added FigJam" under "Project info". Running "Fill project info" again adds nothing twice. <!-- EXPERIMENTAL: prefill-from-old-cover -->
 - [ ] No content is lost anywhere.
 - [ ] Version history has "Before file structure change", with the plugin name and version in the description. Restoring it brings the file back as it was.
 - [ ] The success message ends with "Backup stored in Version history."
@@ -40,6 +60,7 @@ Run through this before publishing, and after bigger changes. Use copies of real
 
 - [ ] Fresh board: opens straight on the form, with "Insert thumbnail" and the version link next to the heading.
 - [ ] Creates the template's pages; "Page 1" becomes the title page.
+- [ ] Product: collapsed by default ("Product", Optional). Left closed or with nothing ticked, the thumbnail has no product pill. With products ticked (also after collapsing again), the pill shows them, also when inserting again on a thumbnail whose pill was hidden.
 - [ ] Done page shows the "Set as thumbnail" reminder, animated once, and "Suggested file name".
 - [ ] Board that already has its own pages: no extra title page, and no message about it.
 
@@ -54,13 +75,16 @@ Run through this before publishing, and after bigger changes. Use copies of real
 ## 6. Interface
 
 - [ ] A long form keeps the Create button at the bottom, fading the content above it until you scroll to the end.
-- [ ] The window opens centered horizontally, 120 px from the top.
+- [ ] The window opens in the middle of the canvas, both ways, centered for its maximum height (600 px).
+- [ ] When Create zooms to the thumbnail, the window glides (jumps, with Reduce motion on in the system settings) to 20 px from the right edge of the Figma window (over the right panel), centered vertically in it for its maximum height (600 px), and stays there as it grows. Also with the Figma window resized, with another Interface scale (e.g. 110%), on a Retina and a non-Retina screen, and in the browser.
+- [ ] Moved by hand before Create: the window stays where you put it.
 - [ ] Version link: shows its tooltip quickly, turns the brand color on hover, and opens GitHub.
 - [ ] The back button on the done page returns to the form with the values kept.
 - [ ] Looks right in both light and dark theme.
 
 ## Before publishing
 
-- [ ] `CAPTURE = false` and `DEBUG = false` in `code.ts`.
-- [ ] `PREFILL_FROM_OLD_COVER = false` and `DEBUG_PREFILL = false` in `code.ts`. <!-- EXPERIMENTAL: prefill-from-old-cover -->
+- [ ] `CAPTURE = false`, `DEBUG = false` and `DEBUG_WINDOW_POSITION = false` in `code.ts`.
+- [ ] `DEBUG_PREFILL = false` in `code.ts`. <!-- EXPERIMENTAL: prefill-from-old-cover -->
+- [ ] `CLEAN_UP_BOX_ON_FORM = false` in `code.ts`: the Clean up box only shows on the done page. <!-- TEMPORARY: clean-up-button -->
 - [ ] `npm run build` passes.

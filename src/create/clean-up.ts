@@ -1,0 +1,262 @@
+// Create's clean-up of the file's existing pages, on its own, without building anything
+// (the Clean up box: CLEAN_UP_BUTTON in code.ts). First works out everything it would
+// do, changing nothing (planCleanUp): Check shows that, Clean up then does it.
+//
+// What it does, for the form's template:
+// - orphan subpages lose their leading spaces,
+// - pages with a similar name get the template's name,
+// - the pages are put in template order; the pages the template doesn't use go where
+//   Create puts them, or where the main design page would be if the file has none,
+// - dividers only stay between pages (not first, last, or right after another one,
+//   e.g. around a template page the file doesn't have); the file's dividers take
+//   those places, extra ones are removed. The result is the same on every run.
+// Nothing is created: missing template pages and dividers stay missing, "Page 1" isn't
+// taken over, and no content, cover or background changes. It stays on the current page.
+
+import { BACKUP_TITLES, saveBackupVersion } from '../backup';
+import { nameFor, usesNamePlaceholder } from '../placeholders';
+import { findLeftovers, findPromotion, hasLeftoverPages } from '../temporary/old-file-leftovers'; // TEMPORARY: old-file-leftovers
+import { fileGroups, indentOf, isDividerName, templateParents, usableTemplate, type TemplateDef } from '../templates';
+import type { NewFileData } from '../types';
+import {
+  applyPageOrder,
+  findExistingPage,
+  groupsAfterRun,
+  movedLine,
+  movedPages,
+  orphanSubpages,
+  removePageGroups,
+  stuckLine,
+  type Entry,
+  type PageGroup,
+} from './page-structure';
+
+/** What the clean-up would do (see planCleanUp). */
+interface CleanUpPlan {
+  /** New page names, in the order they're decided. */
+  renames: Map<PageNode, string>;
+  /** The report lines for the renames (dividers' names aren't reported, as in Create). */
+  renameLines: string[];
+  /** Dividers to remove: more than the template has, or right after another one. */
+  extraDividers: PageNode[];
+  /** Pages to remove with their subpages, each with its report line. */
+  removals: PageGroup[];
+  /** The pages that stay, in their new order. */
+  order: PageNode[];
+  /** The top-level pages that stay (dividers left out), in their order before: to tell which moved. */
+  topLevelBefore: PageNode[];
+  /** Each top-level page's subpages, which move along with it. */
+  groups: Map<PageNode, PageNode[]>;
+}
+
+/** Check: what Clean up would do for `data`'s template, in its report's words. Changes nothing. */
+/**
+ * Whether the file is worth the Clean up box (CLEAN_UP_BUTTON in code.ts): for now only
+ * files with old plugin leftovers, by page name (see src/temporary/old-file-leftovers).
+ * Without that rule, every file.
+ */
+export function worthCleaningUp(): boolean {
+  const rules: (() => boolean)[] = [];
+  rules.push(hasLeftoverPages); // TEMPORARY: old-file-leftovers
+  return rules.every((rule) => rule());
+}
+
+export async function checkCleanUp(data: NewFileData): Promise<string[]> {
+  const template = usableTemplate(data.fileType);
+  const plan = await planCleanUp(template, data);
+  const name = (page: PageNode) => plan.renames.get(page) ?? page.name;
+  return [
+    ...plan.renameLines,
+    ...dividerLines(plan.extraDividers.length),
+    ...plan.removals.map((group) => group.line),
+    ...movedPages(plan.topLevelBefore, plan.order).map((page) => movedLine(name(page), plan.groups.get(page)?.length ?? 0)),
+  ];
+}
+
+/**
+ * Clean up: does what checkCleanUp lists, after saving a backup to the version history.
+ * Returns the report lines: what it did, and what Figma refused.
+ */
+export async function cleanUpFile(data: NewFileData): Promise<string[]> {
+  const template = usableTemplate(data.fileType);
+  const plan = await planCleanUp(template, data);
+  await saveBackupVersion(BACKUP_TITLES.cleanUp);
+
+  const lines = [...plan.renameLines];
+  for (const [page, name] of plan.renames) {
+    try {
+      page.name = name;
+    } catch (error) {
+      lines.push(`Couldn't rename '${page.name.trimStart()}': ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  const dividers = await removePageGroups(plan.extraDividers.map((page) => ({ page, name: page.name, subpages: [], line: '' })));
+  lines.push(...dividerLines(dividers.removed.length), ...dividers.failed);
+  const { removed, failed } = await removePageGroups(plan.removals);
+  lines.push(...removed, ...failed);
+  const stuck = applyPageOrder(plan.order);
+  lines.push(...stuck.map(stuckLine));
+  const stayed = plan.topLevelBefore.filter((page) => !page.removed);
+  for (const page of movedPages(stayed, figma.root.children).filter((p) => !stuck.includes(p))) {
+    lines.push(movedLine(page.name, plan.groups.get(page)?.length ?? 0));
+  }
+  return lines;
+}
+
+/** What the clean-up would do (see the top of this file), with the file as it is. Changes nothing. */
+async function planCleanUp(template: TemplateDef, data: NewFileData): Promise<CleanUpPlan> {
+  const pages = [...figma.root.children];
+  const renames = new Map<PageNode, string>();
+  const nameOf = (page: PageNode) => renames.get(page) ?? page.name;
+  const renameLines: string[] = [];
+
+  for (const page of orphanSubpages(pages)) {
+    renames.set(page, page.name.trimStart());
+    renameLines.push(`Removed leading spaces from '${page.name.trimStart()}'`);
+  }
+  // TEMPORARY: old-file-leftovers (start)
+  // An old "Ready for Dev" page's only subpage with content can become the main design
+  // page, before the pages are matched (its parent is then removed as a leftover).
+  if (figma.editorType === 'figma') {
+    const promotion = await findPromotion(template, pages, nameOf).catch((error) => {
+      console.warn("Couldn't check the Ready for Dev page", error);
+      return null;
+    });
+    if (promotion) {
+      renames.set(promotion.subpage, promotion.newName);
+      renameLines.push(promotion.line);
+    }
+  }
+  // TEMPORARY: old-file-leftovers (end)
+
+  // The template's pages, matched to the file's like Create does, but without creating
+  // any: a subpage only among its parent's subpages, a top-level page among the
+  // top-level pages. `sequence`: the template's top-level pages and dividers, in order,
+  // as far as the file has them (dividers get their pages below).
+  const fileParent = fileGroups(pages, nameOf);
+  const parents = templateParents(template.pages);
+  const resolved: (PageNode | null)[] = [];
+  const entries: Entry[] = [];
+  const matched = new Set<PageNode>();
+  const sequence: Slot[] = [];
+  let mainPage: PageNode | null = null;
+  for (const [index, def] of template.pages.entries()) {
+    resolved[index] = null;
+    const parentIndex = parents[index];
+    const parentPage = parentIndex === null ? null : resolved[parentIndex];
+    if (parentIndex !== null && !parentPage) continue; // its parent isn't in the file
+    if (isDividerName(def.name)) {
+      sequence.push({ divider: def.name });
+      continue;
+    }
+    const isMain = !!template.mainDesignPage && def.name === template.mainDesignPage;
+    const found = matchPage(def.name, parentPage);
+    if (!found) {
+      if (isMain && !parentPage) sequence.push('main');
+      continue;
+    }
+    resolved[index] = found;
+    entries.push({ page: found, parent: parentPage });
+    if (!parentPage) sequence.push(found);
+    if (isMain) mainPage ??= found;
+  }
+
+  /** The file's page for a template page, renamed if needed (in `renames`), or null. */
+  function matchPage(templateName: string, parentPage: PageNode | null): PageNode | null {
+    // Without a name in the form, a page named after it (e.g. "🚧  CONCEPT: [Project name]")
+    // can't be matched: it's left as it is.
+    if (!data.name && usesNamePlaceholder(templateName, template)) return null;
+    // Placeholders are filled after the indent, which tidying would otherwise remove.
+    const name = indentOf(templateName) + nameFor(templateName.trimStart(), template, data);
+    const pool = parentPage ? pages.filter((p) => fileParent.get(p) === parentPage) : pages.filter((p) => !fileParent.has(p));
+    const available = pool.filter((p) => !matched.has(p) && !p.isPageDivider);
+    const found = findExistingPage(name, available, { subpage: !!parentPage, nameOf });
+    if (!found) return null;
+    const oldName = nameOf(found.page);
+    if (found.newName !== oldName) {
+      renames.set(found.page, found.newName);
+      renameLines.push(`Renamed '${oldName.trimStart()}' to '${found.newName.trimStart()}'`);
+    }
+    matched.add(found.page);
+    return found.page;
+  }
+
+  const removals: PageGroup[] = [];
+  // TEMPORARY: old-file-leftovers (start)
+  // Pages an old plugin version created that nobody used (see src/temporary/old-file-leftovers).
+  if (figma.editorType === 'figma') {
+    try {
+      removals.push(...(await findLeftovers(template, pages, entries.map((entry) => entry.page), nameOf)));
+    } catch (error) {
+      console.warn("Couldn't check for old file leftovers", error);
+    }
+  }
+  // TEMPORARY: old-file-leftovers (end)
+  const removed = new Set(removals.flatMap((group) => [group.page, ...group.subpages.map((s) => s.page)]));
+  const staying = pages.filter((page) => !removed.has(page));
+
+  const groups = groupsAfterRun(entries, staying, fileParent);
+  const withGroups = (list: PageNode[]) => list.flatMap((page) => [page, ...(groups.get(page) ?? [])]);
+
+  // The file's other top-level pages (the ones the template didn't use) go where Create
+  // puts them: just before the first divider after the main design page (or at the end).
+  // Without a main design page in the file, they take its place; without one in the
+  // template, they go at the end.
+  const others = staying.filter((page) => !page.isPageDivider && !matched.has(page) && !fileParent.has(page));
+  const mainAt = sequence.indexOf(mainPage ?? 'main');
+  let othersAt = sequence.length;
+  if (mainAt !== -1 && !mainPage) othersAt = mainAt;
+  else if (mainAt !== -1) {
+    const divider = sequence.findIndex((slot, i) => i > mainAt && isDividerSlot(slot));
+    if (divider !== -1) othersAt = divider;
+  }
+  const slots: Slot[] = [...sequence.slice(0, othersAt), ...(others.length ? ['others' as const] : []), ...sequence.slice(othersAt)];
+
+  // Dividers only between pages: not first, not last, not right after another one
+  // (template pages that aren't in the file, or removed pages, between them). That way
+  // the result is the same on every run.
+  const tidy: Slot[] = [];
+  for (const slot of slots) {
+    if (slot === 'main') continue;
+    if (isDividerSlot(slot) && (tidy.length === 0 || isDividerSlot(tidy[tidy.length - 1]))) continue;
+    tidy.push(slot);
+  }
+  while (tidy.length && isDividerSlot(tidy[tidy.length - 1])) tidy.pop();
+
+  // The file's dividers take those places, in order; the rest are removed.
+  const extraDividers = staying.filter((page) => page.isPageDivider);
+  const order: PageNode[] = [];
+  for (const slot of tidy) {
+    if (slot === 'others') order.push(...withGroups(others));
+    else if (isDividerSlot(slot)) {
+      const divider = extraDividers.shift();
+      if (!divider) continue;
+      if (divider.name !== slot.divider) renames.set(divider, slot.divider);
+      order.push(divider);
+    } else if (slot !== 'main') order.push(...withGroups([slot]));
+  }
+  for (const page of staying) if (!order.includes(page) && !extraDividers.includes(page)) order.push(page); // shouldn't happen
+
+  return {
+    renames,
+    renameLines,
+    extraDividers,
+    removals,
+    order,
+    topLevelBefore: staying.filter((page) => !page.isPageDivider && !fileParent.has(page)),
+    groups,
+  };
+}
+
+/**
+ * A place in the template's top-level order: a page of the file, a divider (the
+ * template's name for it), the main design page the file doesn't have ('main'), or the
+ * file's pages the template doesn't use ('others').
+ */
+type Slot = PageNode | { divider: string } | 'main' | 'others';
+const isDividerSlot = (slot: Slot): slot is { divider: string } => typeof slot === 'object' && 'divider' in slot;
+
+function dividerLines(count: number): string[] {
+  if (count === 0) return [];
+  return [count === 1 ? 'Removed 1 extra divider' : `Removed ${count} extra dividers`];
+}

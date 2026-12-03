@@ -131,6 +131,28 @@ export type ContentItem = ComponentItem | SectionItem | FrameItem;
  */
 export const isSubpageName = (name: string) => /^\s{2,}/.test(name);
 
+/** A page's name, possibly a planned one (see fileGroups). */
+export type PageNamer = (page: PageNode) => string;
+const currentName: PageNamer = (page) => page.name;
+
+/**
+ * The file's groups: each subpage (name starting with 2+ spaces) mapped to its
+ * parent, the nearest page above it that isn't a subpage or divider. A group ends at
+ * the next top-level page or divider; a subpage without a page above it in its group
+ * counts as a top-level page. `order`: the file's pages, in order. `nameOf`: a page's
+ * name (by default its current one; the clean-up passes the names it would give them).
+ */
+export function fileGroups(order: readonly PageNode[], nameOf: PageNamer = currentName): Map<PageNode, PageNode> {
+  const parentOf = new Map<PageNode, PageNode>();
+  let parent: PageNode | null = null;
+  for (const page of order) {
+    if (page.isPageDivider) parent = null;
+    else if (!isSubpageName(nameOf(page))) parent = page;
+    else if (parent) parentOf.set(page, parent);
+  }
+  return parentOf;
+}
+
 /** The leading spaces of a page name (a subpage's indent). */
 export const indentOf = (name: string) => name.match(/^\s*/)?.[0] ?? '';
 
@@ -174,6 +196,24 @@ export const TEMPLATES: TemplateDef[] = [...(loaded.templates as TemplateDef[])]
 );
 
 export const findTemplate = (id: FileType) => TEMPLATES.find((template) => template.id === id);
+
+/** The template, if it can be used here: it exists, has no problems, and is for this editor. Throws otherwise. */
+export function usableTemplate(id: FileType): TemplateDef {
+  const template = findTemplate(id);
+  if (!template) throw new Error(`Unknown template "${id}"`);
+  // Only this template's problems matter; others don't stop it.
+  const errors = checkTemplate(template);
+  if (errors.length) {
+    console.error(`Template can't be built:\n${errors.join('\n')}`);
+    throw new Error(errors[0]);
+  }
+  const editor = editorOf(template);
+  if (editor !== figma.editorType) {
+    const where = editor === 'figjam' ? 'FigJam' : 'Figma design files';
+    throw new Error(`Couldn't use the template "${template.templateName}": it only works in ${where}.`);
+  }
+  return template;
+}
 
 /** The template's known fields; unknown ones are ignored (see templateWarnings). */
 export const fieldsOf = (template: TemplateDef): FormField[] =>

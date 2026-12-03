@@ -7,7 +7,7 @@
 
 import { findInstances, PRODUCT, THUMBNAIL } from '../../library';
 import { namesMatch } from '../../name-matching';
-import { hasProperty, hide, setProperties, variantOptions } from '../helpers';
+import { hasProperty, hide, setProperties, show, variantOptions } from '../helpers';
 import type { Filler } from '.';
 
 export const fillThumbnail: Filler = async (root, data) => {
@@ -58,6 +58,9 @@ async function fillProduct(pill: InstanceNode, products: string[]) {
     hide(pill);
     return;
   }
+  // The library has no property for the pill's visibility: it's the layer itself,
+  // which an earlier run (or a person) may have hidden. Set means shown.
+  show(pill);
   const { product, customName } = PRODUCT.properties;
   const options = await variantOptions(pill, product);
   // Matched like page names (see namesMatch): capitals, emojis, symbols, punctuation and spacing don't count.

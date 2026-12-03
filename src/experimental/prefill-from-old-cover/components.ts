@@ -1,4 +1,4 @@
-// The new cover's library components that "Fill project team" works with
+// The new cover's library components that "Fill project info" works with
 // (PREFILL_FROM_OLD_COVER in code.ts), found by key, so renaming them in the library is
 // safe. Moving them to another library changes their keys: update them here.
 
@@ -9,6 +9,9 @@ export const PROJECT_INFO: LibraryComponent = {
   label: 'Figma Thumbnail / Project Info',
   key: '6f9c5dd8932c76f2c605ac4b8871ede80f2a2d10',
 };
+
+/** The Project Info's "Additional Link Container" slot, by layer id (the same in every version). */
+export const ADDITIONAL_LINKS_SLOT = '3576:1910';
 
 /** Older thumbnails' file type badge: its "App" variant is the product, e.g. "PMS" (component set). */
 export const OLD_FILE_TYPE_BADGE: LibraryComponent = {

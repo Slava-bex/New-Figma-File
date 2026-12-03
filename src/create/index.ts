@@ -5,13 +5,11 @@
 // half-built.
 
 import {
-  checkTemplate,
   DEFAULT_PAGE_NAME,
   editorOf,
-  findTemplate,
+  fileGroups,
   indentOf,
   isComponent,
-  isSubpageName,
   isFrame,
   isSection,
   type ContentItem,
@@ -21,15 +19,27 @@ import {
   type SectionItem,
   templateParents,
   templateWarnings,
+  usableTemplate,
 } from '../templates';
 import type { NewFileData } from '../types';
 import { FILLERS } from './fillers';
 import { isInstanceOf, THUMBNAIL, type LibraryComponent } from '../library';
 import { namesMatch } from '../name-matching';
 import { isOldThumbnailSection, isThumbnailPageName, OLD_THUMBNAIL_SECTION } from '../thumbnail-page';
-import { DISPLAY_VERSION, PLUGIN_NAME } from '../version';
+import { saveBackupVersion } from '../backup';
 import { fileNameFor, nameFor } from '../placeholders';
 import { CreateContext, placeComponent, setFileThumbnail, solid, type Parent } from './helpers';
+import {
+  applyPageOrder,
+  findExistingPage,
+  groupsAfterRun,
+  movedLine,
+  movedPages,
+  orphanSubpages,
+  stuckLine,
+  templatePageOrder,
+  type Entry,
+} from './page-structure';
 
 const DEFAULT_PAGE_GAP = 200;
 const DEFAULT_CONTAINER = { padding: 100, gap: 100, minSize: 100 };
@@ -41,7 +51,11 @@ type Names = (text: string) => string;
  * Builds the file and returns the suggested file name (plugins can't rename the
  * file themselves) and any template warnings to show afterwards.
  */
-export async function createFile(data: NewFileData): Promise<{
+export async function createFile(
+  data: NewFileData,
+  /** `onZoomed`: called once the run has zoomed to the result (the thumbnail). */
+  { onZoomed }: { onZoomed?: () => void } = {},
+): Promise<{
   fileName: string;
   changed: boolean;
   skipped: boolean;
@@ -49,23 +63,11 @@ export async function createFile(data: NewFileData): Promise<{
   cleanup: string[];
   backedUp: boolean;
 }> {
-  const template = findTemplate(data.fileType);
-  if (!template) throw new Error(`Unknown template "${data.fileType}"`);
-  // Only this template's problems matter; others don't stop it.
-  const errors = checkTemplate(template);
-  if (errors.length) {
-    console.error(`Template can't be built:\n${errors.join('\n')}`);
-    throw new Error(errors[0]);
-  }
+  const template = usableTemplate(data.fileType);
+  const editor = editorOf(template);
 
   // Fillers look up layers that library components hide by default (e.g. Contributors).
   figma.skipInvisibleInstanceChildren = false;
-
-  const editor = editorOf(template);
-  if (editor !== figma.editorType) {
-    const where = editor === 'figjam' ? 'FigJam' : 'Figma design files';
-    throw new Error(`Couldn't use the template "${template.templateName}": it only works in ${where}.`);
-  }
 
   // A version to go back to, saved before anything changes (only for files with content).
   const backup = await saveBackupVersion();
@@ -215,23 +217,13 @@ export async function createFile(data: NewFileData): Promise<{
       cleanup.push(dividers.removed === 1 ? 'Removed 1 extra divider' : `Removed ${dividers.removed} extra dividers`);
     }
     if (dividers.added) built = true;
-    // Moves are about top-level pages (dividers left out); subpages move along with them.
-    const keptBefore = originalOrder.filter((p) => !p.removed && !p.isPageDivider && !fileParent.has(p));
-    const groups = groupsAfterRun(entries, originalOrder, fileParent);
-    const mainTop = entries.find((e) => e.page === mainPage)?.parent ?? mainPage;
-    const stuck = arrangePages(entries, groups, mainTop, originalOrder, fileParent);
-    for (const page of stuck) cleanup.push(`Couldn't move '${page.name.trimStart()}': Figma refused (e.g. a font it uses isn't loaded)`);
-    for (const page of movedPages(keptBefore).filter((p) => !stuck.includes(p))) {
-      const subpages = groups.get(page)?.length ?? 0;
-      const along = subpages === 0 ? '' : subpages === 1 ? ' (with 1 subpage)' : ` (with ${subpages} subpages)`;
-      cleanup.push(`Moved '${page.name.trimStart()}'${along}`);
-    }
+    cleanup.push(...arrangeInTemplateOrder(entries, originalOrder, fileParent, mainPage));
 
     // FigJam can't set a file thumbnail.
     if (ctx.thumbnail && editor === 'figma') await setFileThumbnail(ctx.thumbnail);
   } finally {
     try {
-      await showResult(ctx, entries.map((e) => e.page), mainPage, startPage);
+      await showResult(ctx, entries.map((e) => e.page), mainPage, startPage, onZoomed);
     } catch (error) {
       console.warn("Couldn't show the result", error);
     }
@@ -250,32 +242,22 @@ export async function createFile(data: NewFileData): Promise<{
   };
 }
 
-// ---- Backup ----
-
-const BACKUP_TITLE = 'Before file structure change';
-
 /**
- * Saves a named version to the file's version history, so the user can go back
- * to the file as it was. Skipped for an empty file (a single empty page): there's
- * nothing to lose. Returns whether a version was saved. If saving fails, nothing
- * is changed: Create stops with an error.
+ * The last clean-up step: puts the pages in template order (see arrangePages) and
+ * returns what moved, and what Figma refused to move. Moves are about top-level pages
+ * (dividers left out); subpages move along with them.
  */
-async function saveBackupVersion(): Promise<boolean> {
-  const pages = figma.root.children;
-  if (pages.length === 1) {
-    await pages[0].loadAsync();
-    if (pages[0].children.length === 0) return false;
+function arrangeInTemplateOrder(entries: Entry[], originalOrder: PageNode[], fileParent: Map<PageNode, PageNode>, mainPage: PageNode | null): string[] {
+  const lines: string[] = [];
+  const keptBefore = originalOrder.filter((p) => !p.removed && !p.isPageDivider && !fileParent.has(p));
+  const groups = groupsAfterRun(entries, originalOrder, fileParent);
+  const mainTop = entries.find((e) => e.page === mainPage)?.parent ?? mainPage;
+  const stuck = arrangePages(entries, groups, mainTop, originalOrder, fileParent);
+  for (const page of stuck) lines.push(stuckLine(page));
+  for (const page of movedPages(keptBefore, figma.root.children).filter((p) => !stuck.includes(p))) {
+    lines.push(movedLine(page.name, groups.get(page)?.length ?? 0));
   }
-  try {
-    await figma.saveVersionHistoryAsync(
-      BACKUP_TITLE,
-      `Backup snapshot before '${PLUGIN_NAME} ${DISPLAY_VERSION}' plug-in has applied any changes to the pages`,
-    );
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`Couldn't save a backup to the version history. No changes applied: ${reason}`);
-  }
-  return true;
+  return lines;
 }
 
 // ---- Showing the result ----
@@ -286,7 +268,13 @@ async function saveBackupVersion(): Promise<boolean> {
  * (or after a failed run): the first built page, the page the user was on, or the
  * file's first page that isn't a divider.
  */
-async function showResult(ctx: CreateContext, templatePages: PageNode[], mainPage: PageNode | null, startPage: PageNode) {
+async function showResult(
+  ctx: CreateContext,
+  templatePages: PageNode[],
+  mainPage: PageNode | null,
+  startPage: PageNode,
+  onZoomed?: () => void,
+) {
   const usable = (page: PageNode | null | undefined): page is PageNode => !!page && !page.removed && !page.isPageDivider;
 
   let thumbnail: SceneNode | null = ctx.thumbnail && !ctx.thumbnail.removed ? ctx.thumbnail : null;
@@ -305,7 +293,10 @@ async function showResult(ctx: CreateContext, templatePages: PageNode[], mainPag
   if (!page) return;
   if (figma.currentPage !== page) await figma.setCurrentPageAsync(page);
   // Everything on the page, e.g. the new cover and an "OLD Thumbnail" section next to it.
-  if (page.children.length) zoomToFit(page.children);
+  if (page.children.length) {
+    zoomToFit(page.children);
+    onZoomed?.();
+  }
 }
 
 /** Share of the viewport the content may take, leaving space around it on every side. */
@@ -481,26 +472,16 @@ async function ensurePage(
   // Pages already used are excluded, so a template can repeat a page name.
   const available = pool.filter((p) => !p.removed && !ctx.claimedPages.has(p) && !p.isPageDivider);
 
-  const exact = available.find((p) => p.name === name);
-  if (exact) {
-    ctx.claimedPages.add(exact);
-    return { page: exact, kind: 'exact' };
-  }
-
-  // A thumbnail page also matches the file's page of the other thumbnail name
-  // (e.g. "Cover" for "📷  Thumbnail"), after any page of its own name.
-  const similar =
-    available.find((p) => namesMatch(p.name, name)) ??
-    (isThumbnailPageName(name) ? available.find((p) => isThumbnailPageName(p.name)) : undefined);
-  if (similar) {
-    ctx.claimedPages.add(similar);
-    const oldName = similar.name;
-    const newName = subpage ? indentOf(oldName) + name.trimStart() : name;
-    // Only the indent differed: the subpage keeps it, so it's an exact match after all.
-    if (newName === oldName) return { page: similar, kind: 'exact' };
-    ctx.onRollback(() => (similar.name = oldName));
-    similar.name = newName;
-    return { page: similar, kind: 'similar', oldName };
+  const existing = findExistingPage(name, available, { subpage });
+  if (existing) {
+    const { page, newName } = existing;
+    ctx.claimedPages.add(page);
+    const oldName = page.name;
+    // The same name, or only the indent differed (a subpage keeps it): an exact match.
+    if (newName === oldName) return { page, kind: 'exact' };
+    ctx.onRollback(() => (page.name = oldName));
+    page.name = newName;
+    return { page, kind: 'similar', oldName };
   }
 
   // "Page 1" is a top-level page, so only a top-level main design page takes it over.
@@ -528,28 +509,12 @@ async function ensurePage(
   return { page, kind: page1 ? 'takeover' : 'new', oldName };
 }
 
-/** A template page as it ended up in the file, with its parent's page if it's a subpage. */
-interface Entry {
-  page: PageNode;
-  parent: PageNode | null;
-}
-
 /**
- * The file's groups, as they were before the run: each subpage (name starting with
- * 2+ spaces) mapped to its parent, the nearest page above it that isn't a subpage
- * or divider. A group ends at the next top-level page or divider; a subpage without
- * a page above it in its group counts as a top-level page.
- */
-/**
- * Orphan subpages: pages named like subpages (2+ leading spaces) with no page above
- * them in their group, i.e. right after a divider (or at the start of the file),
- * possibly after other orphans. Their leading spaces are removed, so they become
- * normal pages (and can match the template's pages). Undone on rollback. Returns
- * the renamed pages.
+ * Removes the leading spaces of orphan subpages (see orphanSubpages), so they become
+ * normal pages. Undone on rollback. Returns the renamed pages.
  */
 function trimOrphanSubpages(ctx: CreateContext, order: PageNode[]): PageNode[] {
-  const parentOf = fileGroups(order);
-  const orphans = order.filter((page) => !page.isPageDivider && isSubpageName(page.name) && !parentOf.has(page));
+  const orphans = orphanSubpages(order);
   for (const page of orphans) {
     const oldName = page.name;
     page.name = oldName.trimStart();
@@ -558,44 +523,6 @@ function trimOrphanSubpages(ctx: CreateContext, order: PageNode[]): PageNode[] {
     });
   }
   return orphans;
-}
-
-function fileGroups(order: PageNode[]): Map<PageNode, PageNode> {
-  const parentOf = new Map<PageNode, PageNode>();
-  let parent: PageNode | null = null;
-  for (const page of order) {
-    if (page.isPageDivider) parent = null;
-    else if (!isSubpageName(page.name)) parent = page;
-    else if (parent) parentOf.set(page, parent);
-  }
-  return parentOf;
-}
-
-/**
- * Each top-level page's subpages after the run, in order. The file's own subpages
- * keep their order (whether the template used them or not); a template subpage that
- * was created goes right after the one matched to the template's previous subpage
- * in that group, or right after the parent.
- */
-function groupsAfterRun(entries: Entry[], originalOrder: PageNode[], fileParent: Map<PageNode, PageNode>) {
-  const groups = new Map<PageNode, PageNode[]>();
-  for (const page of originalOrder) {
-    const parent = fileParent.get(page);
-    if (!parent || page.removed) continue;
-    groups.set(parent, [...(groups.get(parent) ?? []), page]);
-  }
-  const previous = new Map<PageNode, PageNode>();
-  for (const { page, parent } of entries) {
-    if (!parent) continue;
-    const group = groups.get(parent) ?? [];
-    if (!group.includes(page)) {
-      const after = previous.get(parent);
-      group.splice(after ? group.indexOf(after) + 1 : 0, 0, page);
-    }
-    groups.set(parent, group);
-    previous.set(parent, page);
-  }
-  return groups;
 }
 
 /**
@@ -628,13 +555,7 @@ function reuseDividers(entries: Entry[], originalOrder: PageNode[]) {
   return { removed: extra.length, added };
 }
 
-/**
- * Puts the pages in template order, each top-level page followed by its group's
- * subpages (see groupsAfterRun). The file's other top-level pages (the ones the
- * template didn't use), with their subpages, go just before the first divider after
- * the main design page (`mainTop`: its top-level page), so they end up in its group;
- * without a main design page or a divider after it, at the end.
- */
+/** Puts the pages in template order (see templatePageOrder). Returns the pages Figma refused to move. */
 function arrangePages(
   entries: Entry[],
   groups: Map<PageNode, PageNode[]>,
@@ -642,84 +563,10 @@ function arrangePages(
   originalOrder: PageNode[],
   fileParent: Map<PageNode, PageNode>,
 ) {
-  const ordered = [...new Set(entries.filter((e) => !e.parent).map((e) => e.page))];
-  const inTemplate = new Set(entries.map((e) => e.page));
-  const others = originalOrder.filter((p) => !p.removed && !inTemplate.has(p) && !fileParent.has(p));
-  const start = mainTop ? ordered.indexOf(mainTop) : -1;
-  const divider = start === -1 ? -1 : ordered.findIndex((p, i) => i > start && p.isPageDivider);
-  const at = divider === -1 ? ordered.length : divider;
-  const withGroups = (pages: PageNode[]) => pages.flatMap((page) => [page, ...(groups.get(page) ?? [])]);
-  const order = [...new Set([...withGroups(ordered.slice(0, at)), ...withGroups(others), ...withGroups(ordered.slice(at))])];
+  const order = templatePageOrder(entries, groups, mainTop, originalOrder, fileParent);
   // Anything not placed yet (shouldn't happen) keeps its place at the end.
   for (const page of figma.root.children) if (!order.includes(page)) order.push(page);
   return applyPageOrder(order);
-}
-
-/**
- * Puts the pages in `order`, each one right after the one before it. Figma can refuse
- * to move a page (e.g. "unloaded font" for text on it: the plugin doesn't load the
- * fonts of content it doesn't edit). That page stays where it is, and the pages after
- * it in `order` line up after it. Returns the pages that couldn't be moved.
- */
-function applyPageOrder(order: PageNode[]): PageNode[] {
-  const stuck: PageNode[] = [];
-  let previous: PageNode | null = null;
-  for (const page of order) {
-    if (page.removed) continue;
-    const isInPlace = () => {
-      const pages = figma.root.children;
-      return previous ? pages[pages.indexOf(previous) + 1] === page : pages[0] === page;
-    };
-    if (!isInPlace()) {
-      const target = previous ? figma.root.children.indexOf(previous) + 1 : 0;
-      // Moving forward, the index may or may not count the page itself (and the
-      // end may then be out of range): one step less fixes either case.
-      const movesForward = figma.root.children.indexOf(page) < target;
-      try {
-        try {
-          figma.root.insertChild(target, page);
-        } catch (error) {
-          if (!movesForward) throw error;
-        }
-        if (!isInPlace() && movesForward) figma.root.insertChild(target - 1, page);
-        if (!isInPlace()) throw new Error('page ended up elsewhere');
-      } catch (error) {
-        console.warn(`Couldn't move page "${page.name}"; it stays in place.`, error);
-        stuck.push(page);
-      }
-    }
-    previous = page;
-  }
-  // A page that couldn't move may still have ended up in place, as the others moved around it.
-  const final = figma.root.children.filter((page) => order.includes(page));
-  const wanted = order.filter((page) => !page.removed);
-  return final.every((page, index) => page === wanted[index]) ? [] : stuck;
-}
-
-/**
- * The fewest of `before`'s pages that explain their new order: the others kept
- * their order relative to each other (longest such run), so only these moved.
- */
-function movedPages(before: PageNode[]): PageNode[] {
-  const now = before.map((page) => figma.root.children.indexOf(page));
-  // Longest increasing run of new positions (O(n²), files have few pages).
-  const length = now.map(() => 1);
-  const previous = now.map(() => -1);
-  for (let i = 0; i < now.length; i++) {
-    for (let j = 0; j < i; j++) {
-      if (now[j] < now[i] && length[j] + 1 > length[i]) {
-        length[i] = length[j] + 1;
-        previous[i] = j;
-      }
-    }
-  }
-  const stayed = new Set<number>();
-  let i = length.indexOf(Math.max(0, ...length));
-  while (i !== -1) {
-    stayed.add(i);
-    i = previous[i];
-  }
-  return before.filter((_, index) => !stayed.has(index));
 }
 
 function restorePageOrder(order: PageNode[]) {

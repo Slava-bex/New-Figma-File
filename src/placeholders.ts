@@ -30,6 +30,11 @@ export function interpolate(text: string, template: TemplateDef, data: NewFileDa
   return text.replace(PLACEHOLDER, (match, label: string) => known.get(key(label)) ?? match);
 }
 
+/** Whether `text` uses the template's name placeholder, e.g. [Project name]. */
+export function usesNamePlaceholder(text: string, template: TemplateDef) {
+  return [...text.matchAll(PLACEHOLDER)].some((m) => key(m[1]) === key(template.thumbnailTitleLabel));
+}
+
 /** Bracketed parts of `text` that aren't placeholders of the template, e.g. a typo like [Prodcut]. */
 export function unknownPlaceholders(text: string, template: Pick<TemplateDef, 'thumbnailTitleLabel'>) {
   const known = placeholdersOf(template).map((p) => key(p.slice(1, -1)));

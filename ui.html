@@ -342,7 +342,7 @@
     /* FigJam's "Set as thumbnail" reminder and the suggested file name: an
        eye-catching entrance, played once each time the done step shows them
        (.attention is added by showCreated). It starts after the step has slid in
-       (plus --attention-delay): a pop, a blue tint with a pulsing ring (a second, dimmer pulse follows), and a
+       (plus --attention-delay): a pop, a blue tint with a pulsing ring (three pulses, each dimmer), and a
        wiggle of the icon, about 3 seconds in all. It ends on the normal look
        (--attention-rest). */
     .attention {
@@ -372,9 +372,11 @@
     }
     @keyframes attention-glow {
       0% { background-color: var(--attention-bg); box-shadow: 0 0 0 0 var(--attention); }
-      35% { box-shadow: 0 0 0 8px transparent; }
-      /* A second, half as bright pulse right after the first. */
-      35.1% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--attention) 50%, transparent); }
+      23% { box-shadow: 0 0 0 8px transparent; }
+      /* Two more pulses right after the first, each dimmer. */
+      23.1% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--attention) 60%, transparent); }
+      46% { box-shadow: 0 0 0 8px transparent; }
+      46.1% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--attention) 30%, transparent); }
       70% { background-color: var(--attention-bg); box-shadow: 0 0 0 8px transparent; }
       100% { background-color: var(--attention-rest, var(--figma-color-bg-secondary, #F5F5F5)); box-shadow: 0 0 0 0 transparent; }
     }
@@ -471,14 +473,25 @@
       color: var(--figma-color-text-secondary);
     }
     /* EXPERIMENTAL: prefill-from-old-cover (start) */
-    #project-team-report,
-    #done-project-team-list {
+    #project-info-report,
+    #done-project-info-list {
       margin: 0;
       padding-left: var(--spacer-3);
       color: var(--figma-color-text-secondary);
     }
-    #project-team-report:empty { display: none; }
+    #project-info-report:empty { display: none; }
     /* EXPERIMENTAL: prefill-from-old-cover (end) */
+    /* TEMPORARY: clean-up-button (start) */
+    #clean-up-report {
+      margin: 0;
+      padding-left: var(--spacer-3);
+      color: var(--figma-color-text-secondary);
+    }
+    #clean-up-report:empty { display: none; }
+    /* In the sticky bottom bar, above Create: a long report scrolls instead of covering the form. */
+    #clean-up-tool { margin-bottom: var(--spacer-2); }
+    #clean-up-report { max-height: 96px; overflow-y: auto; }
+    /* TEMPORARY: clean-up-button (end) */
   </style>
 </head>
 <body>
@@ -573,24 +586,33 @@
       </fig-stack>
 
       <!-- Product -->
+      <!-- Design templates: always open. FigJam: optional, collapsed by default, the toggle opens it. -->
       <fig-stack direction="vertical" gap="2" full data-field="products">
         <p class="section-label" id="product-label">Product</p>
-        <fig-stack id="product-group" direction="vertical" gap="1" role="group" aria-labelledby="product-label">
-          <fig-checkbox name="product" value="PMS" label="PMS"></fig-checkbox>
-          <fig-checkbox name="product" value="CMS" label="CMS"></fig-checkbox>
-          <fig-checkbox name="product" value="RMS" label="RMS"></fig-checkbox>
-          <fig-checkbox name="product" value="Guest Portal" label="Guest Portal"></fig-checkbox>
-          <fig-checkbox name="product" value="Payment Portal" label="Payment Portal"></fig-checkbox>
-          <fig-checkbox name="product" value="Checkout Portal" label="Checkout Portal"></fig-checkbox>
-          <fig-checkbox name="product" value="Owner Portal" label="Owner Portal"></fig-checkbox>
-          <fig-checkbox name="product" value="Executor Portal" label="Executor Portal"></fig-checkbox>
-          <fig-checkbox name="product" value="Contractor Portal" label="Contractor Portal"></fig-checkbox>
-          <fig-checkbox name="product" value="Media Library" label="Media Library"></fig-checkbox>
-          <fig-checkbox name="product" value="Butler" label="Butler"></fig-checkbox>
-          <fig-checkbox id="product-other" name="product" value="Other" label="Other"></fig-checkbox>
-        </fig-stack>
-        <fig-stack direction="vertical" class="indented" id="product-other-field" full hidden>
-          <fig-input-text id="product-other-name" size="large" placeholder="Product name" aria-label="Other product" full></fig-input-text>
+        <button type="button" class="section-label disclosure" id="products-toggle"
+                aria-expanded="false" aria-controls="products-body" hidden>
+          Product
+          <fig-icon name="chevron" size="small" class="disclosure-chevron" aria-hidden="true"></fig-icon>
+          <span class="tag">Optional</span>
+        </button>
+        <fig-stack id="products-body" direction="vertical" gap="2" full>
+          <fig-stack id="product-group" direction="vertical" gap="1" role="group" aria-labelledby="product-label">
+            <fig-checkbox name="product" value="PMS" label="PMS"></fig-checkbox>
+            <fig-checkbox name="product" value="CMS" label="CMS"></fig-checkbox>
+            <fig-checkbox name="product" value="RMS" label="RMS"></fig-checkbox>
+            <fig-checkbox name="product" value="Guest Portal" label="Guest Portal"></fig-checkbox>
+            <fig-checkbox name="product" value="Payment Portal" label="Payment Portal"></fig-checkbox>
+            <fig-checkbox name="product" value="Checkout Portal" label="Checkout Portal"></fig-checkbox>
+            <fig-checkbox name="product" value="Owner Portal" label="Owner Portal"></fig-checkbox>
+            <fig-checkbox name="product" value="Executor Portal" label="Executor Portal"></fig-checkbox>
+            <fig-checkbox name="product" value="Contractor Portal" label="Contractor Portal"></fig-checkbox>
+            <fig-checkbox name="product" value="Media Library" label="Media Library"></fig-checkbox>
+            <fig-checkbox name="product" value="Butler" label="Butler"></fig-checkbox>
+            <fig-checkbox id="product-other" name="product" value="Other" label="Other"></fig-checkbox>
+          </fig-stack>
+          <fig-stack direction="vertical" class="indented" id="product-other-field" full hidden>
+            <fig-input-text id="product-other-name" size="large" placeholder="Product name" aria-label="Other product" full></fig-input-text>
+          </fig-stack>
         </fig-stack>
       </fig-stack>
 
@@ -610,6 +632,24 @@
 
       <!-- Stays at the bottom of the window when the form is taller than it (see .sticky-actions). -->
       <div class="sticky-actions">
+        <!-- TEMPORARY: clean-up-button (start)
+             Only shown when CLEAN_UP_BUTTON is on in code.ts: runs only the clean-up of the existing
+             pages for the selected template, without building anything (see src/create/clean-up.ts).
+             Here above Create, and moved to the done page by placeCleanUpTool. -->
+        <aside id="clean-up-tool" class="dev-panel" hidden>
+          <div class="dev-panel-header">
+            <strong>Leftovers clean up</strong>
+            <div style="display: flex; gap: var(--spacer-1);">
+              <fig-button id="clean-up-check" variant="secondary" size="small">Check</fig-button>
+              <fig-button id="clean-up-run" variant="secondary" size="small">Clean up</fig-button>
+            </div>
+          </div>
+          <p class="dev-panel-note" id="clean-up-status">
+            Tidies existing pages only; creates nothing.
+          </p>
+          <ul id="clean-up-report"></ul>
+        </aside>
+        <!-- TEMPORARY: clean-up-button (end) -->
         <!-- Shown when the plugin can't load the library's thumbnail (see 'library-unavailable'). -->
         <p class="message-done error" id="library-error" role="alert" hidden>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -683,10 +723,10 @@
         <ul id="done-cleanup-list"></ul>
       </fig-stack>
       <!-- EXPERIMENTAL: prefill-from-old-cover (start)
-           What filling the Project Team from the old cover did, right after Create. -->
-      <fig-stack id="done-project-team" direction="vertical" gap="1" full hidden>
-        <p class="section-label">Project team</p>
-        <ul id="done-project-team-list"></ul>
+           What filling the Project Info (team, additional links) from the old cover did, right after Create. -->
+      <fig-stack id="done-project-info" direction="vertical" gap="1" full hidden>
+        <p class="section-label">Project info</p>
+        <ul id="done-project-info-list"></ul>
       </fig-stack>
       <!-- EXPERIMENTAL: prefill-from-old-cover (end) -->
       <!-- Only when pages were skipped: runs Create with the same values again,
@@ -695,16 +735,16 @@
 
       <!-- EXPERIMENTAL: prefill-from-old-cover (start)
            Only shown when PREFILL_FROM_OLD_COVER is on in code.ts: on the done page, and on the
-           File type step while the file has an old cover (moved there by placeProjectTeam). -->
-      <aside id="project-team" class="dev-panel" hidden>
+           File type step while the file has an old cover (moved there by placeProjectInfo). -->
+      <aside id="project-info" class="dev-panel" hidden>
         <div class="dev-panel-header">
-          <strong>Project team (EXPERIMENTAL)</strong>
-          <fig-button id="project-team-run" variant="secondary" size="small">Fill project team</fig-button>
+          <strong>Project info (EXPERIMENTAL)</strong>
+          <fig-button id="project-info-run" variant="secondary" size="small">Fill project info</fig-button>
         </div>
-        <p class="dev-panel-note" id="project-team-status">
-          Adds the people from the old cover on the thumbnail page to the new cover's Project Team.
+        <p class="dev-panel-note" id="project-info-status">
+          Adds the old cover's people and additional links to the new cover's Project Info.
         </p>
-        <ul id="project-team-report"></ul>
+        <ul id="project-info-report"></ul>
       </aside>
       <!-- EXPERIMENTAL: prefill-from-old-cover (end) -->
     </section>
@@ -774,6 +814,7 @@
       applyRequired(FILE_TYPES[type].requiredFields);
       // Messages mention the field label, which depends on the template.
       for (const id of Object.keys(FIELDS)) refresh(id);
+      placeCleanUpTool('form'); // TEMPORARY: clean-up-button
       document.body.dataset.nav = 'forward';
       stepType.hidden = true;
       stepDetails.hidden = false;
@@ -788,7 +829,7 @@
       document.body.dataset.nav = 'back';
       stepDetails.hidden = true;
       stepType.hidden = false;
-      placeProjectTeam('type'); // EXPERIMENTAL: prefill-from-old-cover
+      placeProjectInfo('type'); // EXPERIMENTAL: prefill-from-old-cover
       updateDebug();
       stepType.querySelector(`[data-type="${previous}"]`)?.focus();
     }
@@ -970,6 +1011,8 @@
       }
       if (FIELDS.description.required && descriptionToggle.getAttribute('aria-expanded') !== 'true') descriptionToggle.click();
       productsRequired = required.includes('products') && !unavailable.has('products');
+      productsToggle.querySelector('.tag').hidden = productsRequired;
+      if (productsRequired && isShown(productsToggle) && productsToggle.getAttribute('aria-expanded') !== 'true') productsToggle.click();
       showMessage(productGroup, null);
     }
 
@@ -1007,6 +1050,21 @@
       descriptionToggle.setAttribute('aria-expanded', String(expand));
       setSectionVisible($('#description-body'), expand, $('#description'));
     });
+
+    // Product in FigJam (see collapseProducts): collapsed by default, the label toggles it.
+    const productsToggle = $('#products-toggle');
+    productsToggle.addEventListener('click', () => {
+      const expand = productsToggle.getAttribute('aria-expanded') !== 'true';
+      productsToggle.setAttribute('aria-expanded', String(expand));
+      setSectionVisible($('#products-body'), expand, productGroup.querySelector('fig-checkbox'));
+    });
+
+    // Swaps the Product label for the collapsed toggle (FigJam, where the product is optional extra).
+    function collapseProducts() {
+      $('#product-label').hidden = true;
+      productsToggle.hidden = false;
+      $('#products-body').hidden = true;
+    }
 
     // "Other" product: the name field is only shown while "Other" is checked.
     const otherCheckbox = $('#product-other');
@@ -1182,6 +1240,7 @@
       document.body.dataset.nav = 'back';
       $('#step-done').hidden = true;
       stepDetails.hidden = false;
+      placeCleanUpTool('form'); // TEMPORARY: clean-up-button
       updateDebug();
       $('#name').focus();
     });
@@ -1195,7 +1254,7 @@
       if (isShown($('#description-section')) && !unavailable.has('description')) data.description = value('description');
       if (isShown($('#contributors')) && !unavailable.has('contributors')) data.contributors = value('contributors');
       if (isShown($('#github-issue-url')) && !unavailable.has('githubIssueUrl')) data.githubIssueUrl = value('github-issue-url');
-      if (isShown(otherCheckbox) && !unavailable.has('products')) {
+      if (isShown($('[data-field="products"]')) && !unavailable.has('products')) {
         data.products = [...document.querySelectorAll('fig-checkbox[name="product"]')]
           .filter((checkbox) => checkbox.checked)
           .map((checkbox) =>
@@ -1279,6 +1338,9 @@
       );
       $('#capture-output').hidden = false;
     }
+    // The current time for the debug boxes, in 24h format, e.g. "14:05:09".
+    const timeNow = () => new Date().toLocaleTimeString([], { hourCycle: 'h23' });
+
     // The Clipboard API is blocked in plugin iframes; copying a selection still works.
     function copyText(text) {
       const textarea = document.createElement('textarea');
@@ -1302,27 +1364,27 @@
     });
 
     // EXPERIMENTAL: prefill-from-old-cover (start)
-    // "Fill project team" box (DEBUG_PREFILL in code.ts), to run it by hand: on the done
+    // "Fill project info" box (DEBUG_PREFILL in code.ts), to run it by hand: on the done
     // page, and on the File type step while the file has an old cover (an "OLD Thumbnail"
     // section on its thumbnail page; the plugin keeps that up to date). One box, moved to
     // the step. Its report goes in the box; the automatic run after Create reports on the
-    // done page instead ("Project team", see showProjectTeamAuto).
-    let projectTeamEnabled = false;
+    // done page instead ("Project info", see showProjectInfoAuto).
+    let projectInfoEnabled = false;
     let oldCoverFound = false;
-    const projectTeamBox = $('#project-team');
-    const PROJECT_TEAM_NOTE = $('#project-team-status').textContent.trim();
-    const projectTeamRun = $('#project-team-run');
-    projectTeamRun.addEventListener('click', () => {
-      if (projectTeamRun.hasAttribute('disabled')) return;
-      projectTeamRun.setAttribute('disabled', '');
-      $('#project-team-status').textContent = 'Filling…';
-      $('#project-team-report').replaceChildren();
-      post({ type: 'fill-project-team' });
+    const projectInfoBox = $('#project-info');
+    const PROJECT_INFO_NOTE = $('#project-info-status').textContent.trim();
+    const projectInfoRun = $('#project-info-run');
+    projectInfoRun.addEventListener('click', () => {
+      if (projectInfoRun.hasAttribute('disabled')) return;
+      projectInfoRun.setAttribute('disabled', '');
+      $('#project-info-status').textContent = 'Filling…';
+      $('#project-info-report').replaceChildren();
+      post({ type: 'fill-project-info' });
     });
-    function showProjectTeam(lines) {
-      projectTeamRun.removeAttribute('disabled');
-      $('#project-team-status').textContent = 'Done.';
-      $('#project-team-report').replaceChildren(
+    function showProjectInfo(lines) {
+      projectInfoRun.removeAttribute('disabled');
+      $('#project-info-status').textContent = 'Done.';
+      $('#project-info-report').replaceChildren(
         ...lines.map((line) => {
           const li = document.createElement('li');
           li.textContent = line;
@@ -1332,34 +1394,36 @@
     }
     // Puts the box on `step` ('type' or 'done') as it was before any run. On the File
     // type step it only shows while the file has an old cover.
-    function placeProjectTeam(step) {
-      (step === 'type' ? stepType : $('#step-done')).append(projectTeamBox);
-      projectTeamBox.hidden = !projectTeamEnabled || (step === 'type' && !oldCoverFound);
-      $('#project-team-status').textContent = PROJECT_TEAM_NOTE;
-      $('#project-team-report').replaceChildren();
-      // A new done page: the automatic run's report comes after (see showProjectTeamAuto).
-      if (step === 'done') $('#done-project-team').hidden = true;
+    function placeProjectInfo(step) {
+      (step === 'type' ? stepType : $('#step-done')).append(projectInfoBox);
+      projectInfoBox.hidden = !projectInfoEnabled || (step === 'type' && !oldCoverFound);
+      $('#project-info-status').textContent = PROJECT_INFO_NOTE;
+      $('#project-info-report').replaceChildren();
+      // A new done page: the automatic run's report comes after (see showProjectInfoAuto).
+      if (step === 'done') $('#done-project-info').hidden = true;
     }
-    // What the automatic run after Create did, under "Project team" on the done page.
-    function showProjectTeamAuto(lines) {
-      $('#done-project-team-list').replaceChildren(
+    // What the automatic run after Create did, under "Project info" on the done page.
+    function showProjectInfoAuto(lines) {
+      $('#done-project-info-list').replaceChildren(
         ...lines.map((line) => {
           const li = document.createElement('li');
           li.textContent = line;
           return li;
         }),
       );
-      $('#done-project-team').hidden = false;
+      $('#done-project-info').hidden = false;
     }
 
     // Pre-fills the form from the file's old cover (the plugin reads it when it finds one,
     // and only sends values that pass the form's checks): only fields the user hasn't
     // edited, and only before the first Create (after that, the form keeps what was
-    // submitted). Products: only the ones the list has; others are ignored.
+    // submitted). Products: only the ones the list has; others are ignored. A pre-filled
+    // description opens its section.
     const editedByUser = new Set();
-    for (const id of ['name', 'contributors', 'github-issue-url']) {
+    for (const id of ['name', 'description', 'contributors', 'github-issue-url']) {
       $(`#${id}`).addEventListener('input', () => editedByUser.add(id));
     }
+    $('#external-access').addEventListener('change', () => editedByUser.add('external-access'));
     productGroup.addEventListener('change', () => editedByUser.add('products'));
     const comparableName = (text) => String(text).normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
     // The products ticked by the last pre-fill (a newer one replaces them).
@@ -1369,22 +1433,34 @@
     function showPrefillDebug(lines) {
       if (!prefillDebugEnabled) return;
       $('#prefill-debug').hidden = false;
-      $('#prefill-debug-title').textContent = `Pre-fill debug · ${new Date().toLocaleTimeString()}`;
+      $('#prefill-debug-title').textContent = `Pre-fill debug · ${timeNow()}`;
       $('#prefill-debug-log').textContent = lines.join('\n');
     }
 
     function prefillFromOldCover(values) {
       if (lastData) return showPrefillDebug(['Nothing filled: Create was already clicked.']);
       const lines = [];
-      const texts = [['Title', 'name', values.name], ['Contributors', 'contributors', values.contributors], ['GitHub link', 'github-issue-url', values.githubIssueUrl]];
+      const texts = [
+        ['Title', 'name', values.name],
+        ['Description', 'description', values.description],
+        ['Contributors', 'contributors', values.contributors],
+        ['GitHub link', 'github-issue-url', values.githubIssueUrl],
+      ];
       for (const [label, id, value] of texts) {
         if (!value) lines.push(`${label}: none on the old cover`);
         else if (editedByUser.has(id)) lines.push(`${label}: kept yours`);
         else {
           $(`#${id}`).value = value;
           refresh(id);
+          if (id === 'description' && descriptionToggle.getAttribute('aria-expanded') !== 'true') descriptionToggle.click();
           lines.push(`${label}: "${value}"`);
         }
+      }
+      if (values.externalAccess === undefined) lines.push('External access: none on the old cover');
+      else if (editedByUser.has('external-access')) lines.push('External access: kept yours');
+      else {
+        $('#external-access').checked = values.externalAccess;
+        lines.push(`External access: ${values.externalAccess ? 'on' : 'off'}`);
       }
       // Where the product came from (only with DEBUG_PREFILL), e.g. "badge: App=PMS".
       const source = values.productTrace?.length ? ` (${values.productTrace.join('; ')})` : '';
@@ -1405,6 +1481,57 @@
       showPrefillDebug(lines);
     }
     // EXPERIMENTAL: prefill-from-old-cover (end)
+
+    // TEMPORARY: clean-up-button (start)
+    // "Clean up" box (CLEAN_UP_BUTTON in code.ts): in the form's bottom bar, and on the done
+    // page (one box, moved by placeCleanUpTool). Clean up runs only the clean-up of the
+    // existing pages for the selected template; Check lists what it would do, changing
+    // nothing. Both use the template and values of the form as they are (nothing is
+    // required: they only fill page names like "[Title]"), or on the done page, the ones
+    // just created with.
+    const CLEAN_UP_NOTE = $('#clean-up-status').textContent.trim();
+    const cleanUpTool = $('#clean-up-tool');
+    const cleanUpButtons = () => [...cleanUpTool.querySelectorAll('fig-button')];
+    function runCleanUpTool(check) {
+      if (cleanUpButtons().some((button) => button.hasAttribute('disabled'))) return;
+      const onDonePage = !$('#step-done').hidden;
+      if (!onDonePage && !fileType) return;
+      const data = onDonePage ? lastData : collectData();
+      if (!data) return;
+      showCleanUpRunning(check);
+      post({ type: 'clean-up', data, check });
+    }
+    // Also when the plugin runs Check by itself, after Create.
+    function showCleanUpRunning(check) {
+      for (const button of cleanUpButtons()) button.setAttribute('disabled', '');
+      $('#clean-up-status').textContent = check ? 'Checking…' : 'Cleaning up…';
+      $('#clean-up-report').replaceChildren();
+    }
+    $('#clean-up-check').addEventListener('click', () => runCleanUpTool(true));
+    $('#clean-up-run').addEventListener('click', () => runCleanUpTool(false));
+    function showCleanUpReport(check, lines) {
+      for (const button of cleanUpButtons()) button.removeAttribute('disabled');
+      $('#clean-up-status').textContent = `${check ? 'Would do on clean up' : 'Cleaned up'} · ${timeNow()}`;
+      $('#clean-up-report').replaceChildren(
+        ...lines.map((line) => {
+          const li = document.createElement('li');
+          li.textContent = line;
+          return li;
+        }),
+      );
+    }
+    // Puts the box on `step` ('form': above Create, or 'done': at the end), as it was before any run.
+    // On the form only with CLEAN_UP_BOX_ON_FORM (code.ts), for testing.
+    let cleanUpEnabled = false;
+    let cleanUpOnForm = false;
+    function placeCleanUpTool(step) {
+      if (step === 'form') stepDetails.querySelector('.sticky-actions').prepend(cleanUpTool);
+      else $('#step-done').append(cleanUpTool);
+      cleanUpTool.hidden = !cleanUpEnabled || (step === 'form' && !cleanUpOnForm);
+      $('#clean-up-status').textContent = CLEAN_UP_NOTE;
+      $('#clean-up-report').replaceChildren();
+    }
+    // TEMPORARY: clean-up-button (end)
 
     // Step 2 -> step 3, once the plugin has built the file.
     // fileName is null when the file already has the suggested name.
@@ -1455,7 +1582,8 @@
         void fileNameRow.offsetWidth; // restart the animation
         fileNameRow.classList.add('attention');
       }
-      placeProjectTeam('done'); // EXPERIMENTAL: prefill-from-old-cover
+      placeProjectInfo('done'); // EXPERIMENTAL: prefill-from-old-cover
+      placeCleanUpTool('done'); // TEMPORARY: clean-up-button
       document.body.dataset.nav = 'forward';
       stepDetails.hidden = true;
       $('#step-done').hidden = false;
@@ -1466,15 +1594,17 @@
       const msg = event.data?.pluginMessage;
       if (msg?.type === 'capture-result') showCapture(msg);
       // EXPERIMENTAL: prefill-from-old-cover (start)
-      if (msg?.type === 'project-team-result') showProjectTeam(msg.lines ?? []);
-      if (msg?.type === 'project-team-auto') showProjectTeamAuto(msg.lines ?? []);
+      if (msg?.type === 'project-info-result') showProjectInfo(msg.lines ?? []);
+      if (msg?.type === 'project-info-auto') showProjectInfoAuto(msg.lines ?? []);
       // Whether the file has an old cover, now and whenever that changes.
       if (msg?.type === 'old-cover') {
         oldCoverFound = !!msg.found;
-        if (!stepType.hidden) placeProjectTeam('type');
+        if (!stepType.hidden) placeProjectInfo('type');
       }
       if (msg?.type === 'old-cover-values') prefillFromOldCover(msg.values ?? {});
       // EXPERIMENTAL: prefill-from-old-cover (end)
+      if (msg?.type === 'clean-up-started') showCleanUpRunning(!!msg.check); // TEMPORARY: clean-up-button
+      if (msg?.type === 'clean-up-result') showCleanUpReport(!!msg.check, msg.lines ?? []); // TEMPORARY: clean-up-button
       // The plugin shows the error itself; just make the form usable again.
       if (msg?.type === 'create-failed') setCreating(false);
       if (msg?.type === 'created') showCreated(msg.fileName, msg.changed, msg.skipped, msg.warnings, msg.cleanup, msg.backedUp);
@@ -1501,8 +1631,13 @@
       }
       if (msg.templates) showTemplates(msg.templates);
       if (msg.features?.capture) $('#capture').hidden = false;
-      projectTeamEnabled = !!msg.features?.projectTeamBox; // EXPERIMENTAL: prefill-from-old-cover
+      projectInfoEnabled = !!msg.features?.projectInfoBox; // EXPERIMENTAL: prefill-from-old-cover
       prefillDebugEnabled = !!msg.features?.debugPrefill; // EXPERIMENTAL: prefill-from-old-cover
+      // TEMPORARY: clean-up-button (start)
+      cleanUpEnabled = !!msg.features?.cleanUpBox;
+      cleanUpOnForm = !!msg.features?.cleanUpBoxOnForm;
+      $('#clean-up-tool').hidden = !cleanUpEnabled || !cleanUpOnForm; // it starts on the form
+      // TEMPORARY: clean-up-button (end)
       debugEnabled = !!msg.features?.debug;
       // FigJam: never a File type list; the (only) FigJam template's form right away, without a slide-in.
       if (msg.editor === 'figjam' && msg.templates?.length) {
@@ -1514,11 +1649,12 @@
         // No File type step in FigJam: the version goes to the right of the form's heading.
         stepDetails.querySelector('.step-header').append($('#version'));
         $('#rename-label').textContent = 'Suggested file name';
+        collapseProducts();
         openDetails(msg.templates[0].id);
         delete document.body.dataset.nav;
       } else {
         stepType.hidden = false;
-        placeProjectTeam('type'); // EXPERIMENTAL: prefill-from-old-cover
+        placeProjectInfo('type'); // EXPERIMENTAL: prefill-from-old-cover
       }
       if (msg.version) {
         $('#version').textContent = msg.version;
@@ -1527,7 +1663,9 @@
       const contributors = $('#contributors');
       if (msg.contributors && !contributors.value) contributors.value = msg.contributors;
     });
-    post({ type: 'ready' });
+    // outerWidth/outerHeight: the Figma window's size (the top-level window's, even from
+    // this iframe), which the plugin places its window against.
+    post({ type: 'ready', figmaWindow: { width: window.outerWidth, height: window.outerHeight, pixelRatio: window.devicePixelRatio, reduceMotion: matchMedia('(prefers-reduced-motion: reduce)').matches } });
   </script>
 </body>
 </html>
