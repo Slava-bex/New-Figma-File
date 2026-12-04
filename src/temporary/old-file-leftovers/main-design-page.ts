@@ -7,7 +7,9 @@
 // - a "Playground" page, for any template with a main design page: its subpage, whatever
 //   its name (e.g. "Exploration"), becomes the main design page.
 // Only when that page has untouched placeholders only (see untouched-pages.ts) and exactly
-// one subpage, which has real content; when it's the only such page in the file; and when
+// one subpage, which has real content; when it's the only Ready for Dev or Playground
+// page with subpages in the file (whatever the template: with both, nothing is
+// promoted, as it's unclear which holds the design work); and when
 // the file doesn't have the main design page yet. The parent is then a leftover page
 // without subpages, so the leftover clean-up removes it.
 
@@ -49,10 +51,11 @@ export async function findPromotion(
   const parentOf = fileGroups(pages, nameOf);
   const topLevel = pages.filter((page) => !page.isPageDivider && !parentOf.has(page));
   const subpagesOf = (page: PageNode) => pages.filter((p) => parentOf.get(p) === page);
-  const forReadyForDev = namesMatch(main, READY_FOR_DEV_MAIN_PAGE);
-  const isReadyForDev = (page: PageNode) => forReadyForDev && READY_FOR_DEV_NAMES.some((name) => namesMatch(nameOf(page), name));
+  const isReadyForDev = (page: PageNode) => READY_FOR_DEV_NAMES.some((name) => namesMatch(nameOf(page), name));
   const isPlayground = (page: PageNode) => namesMatch(nameOf(page), PLAYGROUND);
-  const candidates = topLevel.filter((page) => (isReadyForDev(page) || isPlayground(page)) && subpagesOf(page).length === 1);
+  // Every Ready for Dev and Playground page with subpages counts, whatever the template:
+  // with more than one, it's unclear which holds the design work.
+  const candidates = topLevel.filter((page) => (isReadyForDev(page) || isPlayground(page)) && subpagesOf(page).length > 0);
   if (candidates.length === 0) return null;
   const skip = (reason: string) => {
     console.log(`Subpage not promoted to the main design page: ${reason}`);
@@ -62,6 +65,10 @@ export async function findPromotion(
   if (candidates.length > 1) return skip(`more than one page could hold it: ${candidates.map((page) => `'${nameOf(page).trim()}'`).join(', ')}`);
 
   const [parent] = candidates;
+  if (subpagesOf(parent).length > 1) return skip(`'${nameOf(parent).trim()}' has ${subpagesOf(parent).length} subpages`);
+  if (isReadyForDev(parent) && !namesMatch(main, READY_FOR_DEV_MAIN_PAGE)) {
+    return skip(`a Ready for Dev subpage is only for a '${READY_FOR_DEV_MAIN_PAGE}' main design page`);
+  }
   const [subpage] = subpagesOf(parent);
   const parentName = nameOf(parent).trim();
   const parentContent = await userContentOn(parent);
