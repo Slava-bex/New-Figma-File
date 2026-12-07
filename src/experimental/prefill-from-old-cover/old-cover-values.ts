@@ -32,6 +32,8 @@ export interface OldCoverValues {
   githubIssueUrl?: string;
   /** The thumbnail's "Accessible Externally" switch. */
   externalAccess?: boolean;
+  /** The file's name, also without an old cover: the UI's fallback for the GitHub link ("#12345 …") and product ("PMS - …"). */
+  fileName?: string;
   /** Only with `trace`: where the product came from, one short line per candidate (for the debug box). */
   productTrace?: string[];
 }
@@ -41,7 +43,7 @@ let productTrace: string[] | null = null;
 
 /** The old cover's values (see above); none without an old cover. `trace`: also say where the product came from. */
 export async function readOldCoverValues(trace = false): Promise<OldCoverValues> {
-  const values: OldCoverValues = {};
+  const values: OldCoverValues = { fileName: figma.root.name };
   let old: SceneNode[] = [];
   try {
     old = await oldCoverLayers();

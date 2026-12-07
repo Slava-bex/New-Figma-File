@@ -16,7 +16,7 @@
 
 import { BACKUP_TITLES, saveBackupVersion } from '../backup';
 import { nameFor, usesNamePlaceholder } from '../placeholders';
-import { findLeftovers, findPromotion, hasLeftoverPages } from '../temporary/old-file-leftovers'; // TEMPORARY: old-file-leftovers
+import { findLeftovers, findPromotion, hasLeftoverPages, ownMainPageCandidates } from '../temporary/old-file-leftovers'; // TEMPORARY: old-file-leftovers
 import { fileGroups, indentOf, isDividerName, templateParents, usableTemplate, isFigmaDivider, type DividerCheck, type TemplateDef } from '../templates';
 import type { NewFileData } from '../types';
 import {
@@ -34,6 +34,7 @@ import {
   type Entry,
   type PageGroup,
 } from './page-structure';
+import { debugLog } from '../debug-log'; // TEMPORARY: old-file-leftovers
 
 /** What the clean-up would do (see planCleanUp). */
 interface CleanUpPlan {
@@ -82,9 +83,10 @@ export async function checkCleanUp(data: NewFileData): Promise<string[]> {
 
 /**
  * Clean up: does what checkCleanUp lists, after saving a backup to the version history.
- * Returns the report lines: what it did, and what Figma refused.
+ * Returns the report lines (what it did, and what Figma refused) and the names of the
+ * pages it removed, with their subpages (e.g. to drop earlier report lines about them).
  */
-export async function cleanUpFile(data: NewFileData): Promise<string[]> {
+export async function cleanUpFile(data: NewFileData): Promise<{ lines: string[]; removedPages: string[] }> {
   const template = usableTemplate(data.fileType);
   const dashPages = await dashNamedPages(figma.root.children);
   let plan = await planCleanUp(template, data, (page) => page.isPageDivider || dashPages.includes(page));
@@ -111,23 +113,50 @@ export async function cleanUpFile(data: NewFileData): Promise<string[]> {
   for (const page of movedPages(stayed, figma.root.children).filter((p) => !stuck.includes(p))) {
     lines.push(movedLine(page.name, plan.groups.get(page)?.length ?? 0));
   }
-  return lines;
+  const removedPages = plan.removals.flatMap((group) => [group, ...group.subpages].filter((p) => p.page.removed).map((p) => p.name));
+  return { lines, removedPages };
 }
 
 // TEMPORARY: old-file-leftovers (start)
 /**
  * For Create (with CLEAN_UP_AFTER_CREATE in code.ts), before it matches pages: the
  * subpage that becomes the main design page (see findPromotion), so Create uses it
- * instead of making a new one. Never throws.
+ * instead of making a new one: renamed to it (a generic name), or under its own name
+ * (`asMainPage`). Never throws.
  */
-export async function promotionBeforeCreate(data: NewFileData): Promise<{ page: PageNode; newName: string; line: string } | null> {
+export async function promotionBeforeCreate(
+  data: NewFileData,
+): Promise<{ page: PageNode; newName: string; line: string; asMainPage: boolean } | null> {
   if (figma.editorType !== 'figma') return null;
   const template = usableTemplate(data.fileType);
   try {
     const promotion = await findPromotion(template, mainPageName(template, data), figma.root.children, (page) => page.name);
-    return promotion && { page: promotion.subpage, newName: promotion.newName, line: promotion.line };
+    if (!promotion) return null;
+    const { subpage, newName, renamed, parentName, line } = promotion;
+    if (renamed) return { page: subpage, newName, line, asMainPage: false };
+    return { page: subpage, newName, line: `Made '${newName}' (subpage of '${parentName}') the main design page, keeping its name`, asMainPage: true };
   } catch (error) {
     console.warn("Couldn't check for an old main design page", error);
+    return null;
+  }
+}
+
+/**
+ * For Create (with CLEAN_UP_AFTER_CREATE in code.ts): when the file has more than one
+ * page of the user's own that could be its main design page (see ownMainPageCandidates),
+ * why Create shouldn't add an empty one; otherwise null. Never throws.
+ */
+export async function ownMainPagesBeforeCreate(data: NewFileData): Promise<{ reason: string } | null> {
+  if (figma.editorType !== 'figma') return null;
+  const template = usableTemplate(data.fileType);
+  const mainPage = mainPageName(template, data);
+  try {
+    const own = await ownMainPageCandidates(template, mainPage, figma.root.children, (page) => page.name);
+    if (own.length < 2 || !mainPage) return null;
+    debugLog(`Existing design pages:\n${own.map((page) => page.name.trim()).join('\n')}`);
+    return { reason: `Skipped creating '${mainPage.trim()}': existing design pages found` };
+  } catch (error) {
+    console.warn("Couldn't check for the file's own design pages", error);
     return null;
   }
 }

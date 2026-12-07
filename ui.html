@@ -853,6 +853,7 @@
     //   Title/name    min 3, max 80     Contributors  max 60
     //   Description   max 120           Product name  max 30
     //   GitHub issue URL  optional; must be https://github.com/<owner>/<repo>/issues/<number>
+    //                     (or a bare issue number, completed from the placeholder link)
 
     // Trim, strip control characters and collapse runs of whitespace.
     const cleanText = (value) =>
@@ -866,10 +867,15 @@
     //   "github.com/org/repo/issues/123", "https://www.github.com/org/repo/issues/123/",
     //   "https://github.com/org/repo/issues/123?x=1#issuecomment-9"
     //     -> "https://github.com/org/repo/issues/123"
+    // A bare issue number ("12345" or "#12345") gets the field's placeholder link as its
+    // base: -> "https://github.com/bookingexperts/monorepo/issues/12345".
     // Anything unrecognizable is returned as typed (trimmed) for validation to flag.
     const GITHUB_ISSUE_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+$/;
     function cleanGithubIssueUrl(value) {
       const text = String(value ?? '').trim();
+      const number = text.match(/^#?\s*(\d+)$/)?.[1];
+      const base = ($('#github-issue-url')?.getAttribute('placeholder') ?? '').replace(/\d+$/, '');
+      if (number && GITHUB_ISSUE_URL.test(base + number)) return base + number;
       const match = text
         .replace(/\s+/g, '')
         .match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)(?:[/?#].*)?$/i);
@@ -885,7 +891,7 @@
       'github-issue-url': {
         clean: cleanGithubIssueUrl,
         check: (value) =>
-          GITHUB_ISSUE_URL.test(value) ? null : 'Use a GitHub issue link, like github.com/org/repo/issues/12345',
+          GITHUB_ISSUE_URL.test(value) ? null : 'Use a GitHub issue link (github.com/org/repo/issues/12345) or an issue number',
       },
     };
 
@@ -1418,7 +1424,9 @@
     // and only sends values that pass the form's checks): only fields the user hasn't
     // edited, and only before the first Create (after that, the form keeps what was
     // submitted). Products: only the ones the list has; others are ignored. A pre-filled
-    // description opens its section.
+    // description opens its section. Fallbacks from the file's name, when the old cover
+    // (if any) gives none: a name starting with "#12345" gives the GitHub link (see
+    // cleanGithubIssueUrl), one starting with a product of the list ("PMS - …") ticks it.
     const editedByUser = new Set();
     for (const id of ['name', 'description', 'contributors', 'github-issue-url']) {
       $(`#${id}`).addEventListener('input', () => editedByUser.add(id));
@@ -1437,23 +1445,38 @@
       $('#prefill-debug-log').textContent = lines.join('\n');
     }
 
+    // The product checkbox whose name `fileName` starts with, as a whole word ("PMS - …",
+    // "pms: …", not "PMSX"; capitals don't matter), the longest if several fit. Or null.
+    function productAtStartOf(fileName, checkboxes) {
+      const name = fileName.toLowerCase();
+      const fits = checkboxes.filter((checkbox) => {
+        const product = String(checkbox.value).trim().toLowerCase();
+        return product && name.startsWith(product) && !/[\p{L}\p{N}]/u.test(name.charAt(product.length));
+      });
+      return fits.sort((a, b) => String(b.value).length - String(a.value).length)[0] ?? null;
+    }
+
     function prefillFromOldCover(values) {
       if (lastData) return showPrefillDebug(['Nothing filled: Create was already clicked.']);
       const lines = [];
+      const fileName = String(values.fileName ?? '').trim();
+      const issueInName = fileName.match(/^#\s*(\d+)/)?.[1];
+      const githubFromName = !values.githubIssueUrl && issueInName ? cleanGithubIssueUrl(`#${issueInName}`) : undefined;
       const texts = [
         ['Title', 'name', values.name],
         ['Description', 'description', values.description],
         ['Contributors', 'contributors', values.contributors],
-        ['GitHub link', 'github-issue-url', values.githubIssueUrl],
+        ['GitHub link', 'github-issue-url', values.githubIssueUrl ?? githubFromName],
       ];
       for (const [label, id, value] of texts) {
+        const from = id === 'github-issue-url' && githubFromName ? ' (from the file name)' : '';
         if (!value) lines.push(`${label}: none on the old cover`);
         else if (editedByUser.has(id)) lines.push(`${label}: kept yours`);
         else {
-          $(`#${id}`).value = value;
+          $(`#${id}`).value = FIELDS[id].clean(value);
           refresh(id);
           if (id === 'description' && descriptionToggle.getAttribute('aria-expanded') !== 'true') descriptionToggle.click();
-          lines.push(`${label}: "${value}"`);
+          lines.push(`${label}: "${$(`#${id}`).value}"${from}`);
         }
       }
       if (values.externalAccess === undefined) lines.push('External access: none on the old cover');
@@ -1464,18 +1487,27 @@
       }
       // Where the product came from (only with DEBUG_PREFILL), e.g. "badge: App=PMS".
       const source = values.productTrace?.length ? ` (${values.productTrace.join('; ')})` : '';
-      if (!values.products?.length) lines.push(`Product: none on the old cover${source}`);
-      else if (editedByUser.has('products')) lines.push('Product: kept yours');
+      if (editedByUser.has('products')) lines.push('Product: kept yours');
       else {
         const products = [...productGroup.querySelectorAll('fig-checkbox')].filter((checkbox) => checkbox !== otherCheckbox);
         for (const checkbox of prefilledProducts) checkbox.checked = false;
         prefilledProducts = products.filter((checkbox) =>
-          values.products.some((product) => comparableName(product) === comparableName(checkbox.value)),
+          (values.products ?? []).some((product) => comparableName(product) === comparableName(checkbox.value)),
         );
+        if (prefilledProducts.length) {
+          lines.push(`Product: ticked ${prefilledProducts.map((checkbox) => checkbox.value).join(', ')}${source}`);
+        } else {
+          lines.push(values.products?.length
+            ? `Product: ${values.products.join(', ')} isn't in the list${source}`
+            : `Product: none on the old cover${source}`);
+          // Fallback: the product the file's name starts with (the longest that fits).
+          const fromName = productAtStartOf(fileName, products);
+          if (fromName) {
+            prefilledProducts = [fromName];
+            lines.push(`Product: ticked ${fromName.value} (from the file name)`);
+          }
+        }
         for (const checkbox of prefilledProducts) checkbox.checked = true;
-        lines.push(prefilledProducts.length
-          ? `Product: ticked ${prefilledProducts.map((checkbox) => checkbox.value).join(', ')}${source}`
-          : `Product: ${values.products.join(', ')} isn't in the list${source}`);
       }
       updateDebug();
       showPrefillDebug(lines);

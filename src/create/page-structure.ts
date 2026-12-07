@@ -127,9 +127,11 @@ export function groupsAfterRun(entries: Entry[], pages: readonly PageNode[], fil
  * The pages in template order, each top-level page followed by its group's subpages
  * (see groupsAfterRun). The file's other top-level pages (the ones the template didn't
  * use), with their subpages, go just before the first divider after the main design
- * page (`mainTop`: its top-level page), so they end up in its group; without a main
- * design page or a divider after it, at the end. `pages`: the file's pages, removed
- * ones left out.
+ * page (`mainTop`: its top-level page), so they end up in its group. Without a main
+ * design page in the file: where it would be (`mainMissingAt`: how many of the
+ * template's top-level pages come before it), like the clean-up puts them; otherwise,
+ * or without a divider after it, at the end. `pages`: the file's pages, removed ones
+ * left out.
  */
 export function templatePageOrder(
   entries: Entry[],
@@ -137,13 +139,17 @@ export function templatePageOrder(
   mainTop: PageNode | null,
   pages: readonly PageNode[],
   fileParent: Map<PageNode, PageNode>,
+  mainMissingAt: number | null = null,
 ): PageNode[] {
-  const ordered = [...new Set(entries.filter((e) => !e.parent).map((e) => e.page))];
+  const topLevel = entries.filter((e) => !e.parent).map((e) => e.page);
+  const ordered = [...new Set(topLevel)];
   const inTemplate = new Set(entries.map((e) => e.page));
   const others = pages.filter((p) => !p.removed && !inTemplate.has(p) && !fileParent.has(p));
   const start = mainTop ? ordered.indexOf(mainTop) : -1;
   const divider = start === -1 ? -1 : ordered.findIndex((p, i) => i > start && p.isPageDivider);
-  const at = divider === -1 ? ordered.length : divider;
+  // Where the missing main design page would be: before the template page that follows it.
+  const afterMissingMain = !mainTop && mainMissingAt !== null ? topLevel[mainMissingAt] : undefined;
+  const at = afterMissingMain ? ordered.indexOf(afterMissingMain) : divider === -1 ? ordered.length : divider;
   const withGroups = (list: PageNode[]) => list.flatMap((page) => [page, ...(groups.get(page) ?? [])]);
   return [...new Set([...withGroups(ordered.slice(0, at)), ...withGroups(others), ...withGroups(ordered.slice(at))])];
 }
@@ -220,6 +226,9 @@ export const stuckLine = (page: PageNode) => `Couldn't move '${page.name.trimSta
 
 /** "Moved 'Archive' (with 2 subpages)", for a page that moved with `subpages` subpages. */
 export const movedLine = (name: string, subpages: number) => `Moved '${name.trimStart()}'${withSubpages(subpages)}`;
+
+/** The page a movedLine is about ("Archive" for "Moved 'Archive' (with 2 subpages)"), or null for another line. */
+export const movedLinePage = (line: string) => line.match(/^Moved '(.*)'(?: \(with \d+ subpages?\))?$/)?.[1] ?? null;
 
 export const withSubpages = (count: number) => (count === 0 ? '' : count === 1 ? ' (with 1 subpage)' : ` (with ${count} subpages)`);
 

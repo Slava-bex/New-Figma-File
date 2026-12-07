@@ -29,8 +29,9 @@ import { namesMatch } from '../../name-matching';
 import { fileGroups, isDividerName, isSubpageName, templateParents, TEMPLATES, type PageNamer, type TemplateDef } from '../../templates';
 import { LEFTOVER_PAGE_NAMES, READY_FOR_DEV_NAMES } from './old-placeholders';
 import { userContentOn } from './untouched-pages';
+import { debugLog } from '../../debug-log';
 
-export { findPromotion } from './main-design-page';
+export { findPromotion, ownMainPageCandidates } from './main-design-page';
 
 /** The names of the pages that are removed when untouched. */
 const LEFTOVER_NAMES = [...LEFTOVER_PAGE_NAMES, ...READY_FOR_DEV_NAMES];
@@ -115,6 +116,6 @@ export async function findLeftovers(
     if (reason) kept.push(`Keeping '${name}': ${reason}`);
     else leftovers.push({ page, name, subpages, line: `Removed empty page '${name}'${withSubpages(subpages.length)}` });
   }
-  if (kept.length) console.log(`Old file leftovers kept:\n${kept.join('\n')}`);
+  if (kept.length) debugLog(`Old file leftovers kept:\n${kept.join('\n')}`);
   return leftovers;
 }

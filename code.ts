@@ -10,7 +10,8 @@ import {
 } from './src/contributor-memory';
 import { createFile } from './src/create';
 import { checkCleanUp, cleanUpFile, worthCleaningUp } from './src/create/clean-up'; // TEMPORARY: clean-up-button
-import { promotionBeforeCreate } from './src/create/clean-up'; // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
+import { movedLinePage } from './src/create/page-structure'; // TEMPORARY: clean-up-button
+import { ownMainPagesBeforeCreate, promotionBeforeCreate } from './src/create/clean-up'; // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
 import { unavailableFields } from './src/availability';
 import { fillProjectInfo, readOldCoverValues, watchOldCover } from './src/experimental/prefill-from-old-cover'; // EXPERIMENTAL: prefill-from-old-cover
 import { sanitize } from './src/sanitize';
@@ -30,6 +31,7 @@ import {
   centerPosition,
   WIDTH,
 } from './src/window-position';
+import { debugLog, enableDebugLog } from './src/debug-log';
 
 type UIMessage =
   | { type: 'ready'; figmaWindow?: FigmaWindow }
@@ -52,6 +54,10 @@ const CAPTURE = false;
 // what's stored, what was pre-filled, and what happened on Create.
 // Turn off before publishing.
 const DEBUG = false;
+
+// Logs debug info to the console: what Create, Clean up and pre-fill did, and why
+// something was skipped (see src/debug-log.ts). Problems are logged anyway.
+const DEBUG_TO_CONSOLE = false;
 
 // Logs where the plugin window is placed (see src/window-position.ts) to the console.
 // Turn off before publishing.
@@ -93,23 +99,23 @@ async function cleanUpReport(check: boolean, data: NewFileData | string): Promis
   let lines: string[];
   try {
     if (typeof data === 'string') throw new Error(data);
-    lines = check ? await checkCleanUp(data) : await cleanUpFile(data);
+    lines = check ? await checkCleanUp(data) : (await cleanUpFile(data)).lines;
     if (lines.length === 0) lines = ['Nothing to clean up'];
   } catch (error) {
     console.error(error);
     lines = [`Couldn't ${check ? 'check' : 'clean up'}: ${error instanceof Error ? error.message : String(error)}`];
   }
-  console.log(`${check ? 'Check' : 'Clean up'}:\n${lines.join('\n')}`);
+  debugLog(`${check ? 'Check' : 'Clean up'}:\n${lines.join('\n')}`);
   return lines;
 }
 
-/** Clean up right after Create: what it did (nothing: no lines). Never throws: a problem is a line. */
-async function runCleanUpAfterCreate(data: NewFileData): Promise<string[]> {
+/** Clean up right after Create: what it did (nothing: no lines), and the pages it removed. Never throws: a problem is a line. */
+async function runCleanUpAfterCreate(data: NewFileData): Promise<{ lines: string[]; removedPages: string[] }> {
   try {
     return await cleanUpFile(data);
   } catch (error) {
     console.error(error);
-    return [`Couldn't clean up: ${error instanceof Error ? error.message : String(error)}`];
+    return { lines: [`Couldn't clean up: ${error instanceof Error ? error.message : String(error)}`], removedPages: [] };
   }
 }
 // TEMPORARY: clean-up-button (end)
@@ -149,6 +155,7 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
     position: centerPosition(), // later right-center (see src/window-position.ts)
   });
   debugWindowPosition(DEBUG_WINDOW_POSITION);
+  enableDebugLog(DEBUG_TO_CONSOLE);
   rememberLaunchPosition();
 
   // Per template, the form fields it can't fill (see src/availability.ts).
@@ -231,7 +238,7 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
         console.error(error);
         lines = [`Couldn't fill the project info: ${error instanceof Error ? error.message : String(error)}`];
       }
-      console.log(`Fill project info:\n${lines.join('\n')}`);
+      debugLog(`Fill project info:\n${lines.join('\n')}`);
       figma.ui.postMessage({ type: 'project-info-result', lines });
       return;
     }
@@ -291,23 +298,26 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
       try {
         const result = await createFile(data, {
           onZoomed: () => void moveToRightCenter(),
-          // An old Ready for Dev or Playground subpage becomes the main design page first, so
-          // Create doesn't make a new one (its parent is then removed by the Clean up after Create).
+          // An old Ready for Dev or Playground subpage becomes the main design page first, so // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
+          // Create doesn't make a new one (its parent is then removed by the Clean up after Create). // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
           renameFirst: (cleanUpAfterCreate && (await promotionBeforeCreate(data))) || undefined, // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
+          // With several such subpages named by the user, none is promoted, and no empty main design page is added. // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
+          skipMainPage: (cleanUpAfterCreate && (await ownMainPagesBeforeCreate(data))) || undefined, // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
         });
         // TEMPORARY: clean-up-button (start)
         // Then Clean up, as if its button was clicked (also removing old plugin leftovers).
         // What it did joins Create's own clean-up actions on the done page (the Clean up
         // box only shows its own runs). It saves its own backup first ("Before clean-up"),
-        // so it can be undone apart from Create.
+        // so it can be undone apart from Create. A page it removes isn't reported as moved by Create too.
         if (cleanUpAfterCreate) {
-          const lines = await runCleanUpAfterCreate(data);
-          result.cleanup.push(...lines);
+          const { lines, removedPages } = await runCleanUpAfterCreate(data);
+          const movedThenRemoved = (line: string) => removedPages.includes(movedLinePage(line)?.trim() ?? '');
+          result.cleanup = [...result.cleanup.filter((line) => !movedThenRemoved(line)), ...lines];
           if (lines.length) result.changed = true;
         }
         // TEMPORARY: clean-up-button (end)
         const { fileName, changed, skipped, warnings, cleanup, backedUp } = result;
-        if (cleanup.length) console.log(`Clean-up actions:\n${cleanup.join('\n')}`);
+        if (cleanup.length) debugLog(`Clean-up actions:\n${cleanup.join('\n')}`);
         if (warnings.length) console.warn(`Template warnings:\n${warnings.join('\n')}`);
         // The plugin stays open on the "created" screen, which lists the warnings (e.g.
         // skipped pages) and suggests the file name unless the file already has it

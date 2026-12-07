@@ -58,9 +58,22 @@ export async function createFile(
   /**
    * `onZoomed`: called once the run has zoomed to the result (the thumbnail).
    * `renameFirst`: a page to rename before the template's pages are matched (e.g. to the
-   * main design page, so it's used instead of a new one), with its report line.
+   * main design page, so it's used instead of a new one), with its report line. With
+   * `asMainPage`, it's the main design page under its own name, when the file has no
+   * page of the main design page's name and the template gives that page no content.
+   * `skipMainPage`: when the file lacks the main design page and the template gives it
+   * no content, no new one is made (nor is "Page 1" taken over), e.g. because the file
+   * has design pages of its own; `reason` is shown under the done page's warnings.
    */
-  { onZoomed, renameFirst }: { onZoomed?: () => void; renameFirst?: { page: PageNode; newName: string; line: string } } = {},
+  {
+    onZoomed,
+    renameFirst,
+    skipMainPage,
+  }: {
+    onZoomed?: () => void;
+    renameFirst?: { page: PageNode; newName: string; line: string; asMainPage?: boolean };
+    skipMainPage?: { reason: string };
+  } = {},
 ): Promise<{
   fileName: string;
   changed: boolean;
@@ -113,6 +126,10 @@ export async function createFile(
   const entries: Entry[] = [];
   // The main design page as it ended up in the file (built, or already there).
   let mainPage: PageNode | null = null;
+  // When the main design page is left out (Figma design files): how many of the
+  // template's top-level pages come before it, so the file's other pages take its place
+  // (as the clean-up puts them too, see clean-up.ts).
+  let mainMissingAt: number | null = null;
   let reused = false;
   // Whether a page other than a divider was created or taken over (see reuseDividers for those).
   let built = false;
@@ -137,9 +154,25 @@ export async function createFile(
         // FigJam: a board that already has pages of its own (not the template's other
         // pages, not dividers) keeps them as they are, without a new main design page.
         const hasOwnPages = originalOrder.some((p) => !p.removed && !p.isPageDivider && !ctx.claimedPages.has(p));
-        const mayCreate = !(isMain && editor === 'figjam' && hasOwnPages);
-        const found = await ensurePage(ctx, def, names, { isMain, mayCreate, pool, subpage: !!parentPage });
+        const emptyInTemplate = (def.content ?? []).length === 0;
+        // The file's own page standing in for the main design page (see renameFirst).
+        const ownMain = renameFirst?.asMainPage && !renameFirst.page.removed ? renameFirst.page : null;
+        if (isMain && !parentPage && emptyInTemplate && ownMain && !ctx.claimedPages.has(ownMain)) {
+          const available = pool.filter((p) => !p.removed && !ctx.claimedPages.has(p) && !p.isPageDivider);
+          if (!findExistingPage(names(def.name.trimStart()), available, { subpage: false })) {
+            ctx.claimedPages.add(ownMain);
+            resolved[index] = ownMain;
+            entries.push({ page: ownMain, parent: null });
+            mainPage ??= ownMain;
+            continue;
+          }
+        }
+        const skipped = isMain && !!skipMainPage && emptyInTemplate;
+        const mayCreate = !(isMain && editor === 'figjam' && hasOwnPages) && !skipped;
+        const found = await ensurePage(ctx, def, names, { isMain, mayCreate, mayTakeOver: !skipped, pool, subpage: !!parentPage });
         resolved[index] = found?.page ?? null;
+        if (!found && skipped && skipMainPage) notices.push(skipMainPage.reason);
+        if (!found && isMain && !parentPage && editor === 'figma') mainMissingAt = entries.filter((e) => !e.parent).length;
         // The board's own pages stand in for the main design page; nothing to report.
         if (!found) continue;
         const { page, kind, oldName } = found;
@@ -235,7 +268,7 @@ export async function createFile(
       cleanup.push(dividers.removed === 1 ? 'Removed 1 extra divider' : `Removed ${dividers.removed} extra dividers`);
     }
     if (dividers.added) built = true;
-    cleanup.push(...arrangeInTemplateOrder(entries, originalOrder, fileParent, mainPage));
+    cleanup.push(...arrangeInTemplateOrder(entries, originalOrder, fileParent, mainPage, mainMissingAt));
 
     // FigJam can't set a file thumbnail.
     if (ctx.thumbnail && editor === 'figma') await setFileThumbnail(ctx.thumbnail);
@@ -265,12 +298,18 @@ export async function createFile(
  * returns what moved, and what Figma refused to move. Moves are about top-level pages
  * (dividers left out); subpages move along with them.
  */
-function arrangeInTemplateOrder(entries: Entry[], originalOrder: PageNode[], fileParent: Map<PageNode, PageNode>, mainPage: PageNode | null): string[] {
+function arrangeInTemplateOrder(
+  entries: Entry[],
+  originalOrder: PageNode[],
+  fileParent: Map<PageNode, PageNode>,
+  mainPage: PageNode | null,
+  mainMissingAt: number | null,
+): string[] {
   const lines: string[] = [];
   const keptBefore = originalOrder.filter((p) => !p.removed && !p.isPageDivider && !fileParent.has(p));
   const groups = groupsAfterRun(entries, originalOrder, fileParent);
   const mainTop = entries.find((e) => e.page === mainPage)?.parent ?? mainPage;
-  const stuck = arrangePages(entries, groups, mainTop, originalOrder, fileParent);
+  const stuck = arrangePages(entries, groups, mainTop, originalOrder, fileParent, mainMissingAt);
   for (const page of stuck) lines.push(stuckLine(page));
   for (const page of movedPages(keptBefore, figma.root.children).filter((p) => !stuck.includes(p))) {
     lines.push(movedLine(page.name, groups.get(page)?.length ?? 0));
@@ -470,6 +509,7 @@ function placeRightOf(section: SectionNode, nodes: SceneNode[], gap: number) {
  * - "similar": the file has a page with a similar name (see namesMatch); it's renamed,
  * - "takeover": for the template's main design page, the file's "Page 1"; renamed, its content stays,
  * - "new": a new page, unless `mayCreate` is false: then null, and no page is made.
+ * `mayTakeOver` false: "Page 1" isn't taken over either.
  * Only "takeover" and "new" pages get the template's background and content.
  * oldName is set when an existing page was renamed. Existing dividers aren't matched
  * here; they take the place of the template's dividers afterwards (see reuseDividers).
@@ -482,9 +522,9 @@ async function ensurePage(
   ctx: CreateContext,
   def: PageDef,
   names: Names,
-  options: { isMain: boolean; mayCreate: boolean; pool: PageNode[]; subpage: boolean },
+  options: { isMain: boolean; mayCreate: boolean; mayTakeOver?: boolean; pool: PageNode[]; subpage: boolean },
 ): Promise<{ page: PageNode; kind: 'exact' | 'similar' | 'takeover' | 'new'; oldName?: string } | null> {
-  const { isMain, mayCreate, pool, subpage } = options;
+  const { isMain, mayCreate, mayTakeOver = true, pool, subpage } = options;
   // Placeholders are filled after the indent, which tidying would otherwise remove.
   const name = indentOf(def.name) + names(def.name.trimStart());
   // Pages already used are excluded, so a template can repeat a page name.
@@ -503,7 +543,7 @@ async function ensurePage(
   }
 
   // "Page 1" is a top-level page, so only a top-level main design page takes it over.
-  const page1 = isMain && !subpage ? available.find((p) => namesMatch(p.name, DEFAULT_PAGE_NAME)) : undefined;
+  const page1 = isMain && !subpage && mayTakeOver ? available.find((p) => namesMatch(p.name, DEFAULT_PAGE_NAME)) : undefined;
   if (!page1 && !mayCreate) return null;
   let page: PageNode;
   let oldName: string | undefined;
@@ -580,8 +620,9 @@ function arrangePages(
   mainTop: PageNode | null,
   originalOrder: PageNode[],
   fileParent: Map<PageNode, PageNode>,
+  mainMissingAt: number | null,
 ) {
-  const order = templatePageOrder(entries, groups, mainTop, originalOrder, fileParent);
+  const order = templatePageOrder(entries, groups, mainTop, originalOrder, fileParent, mainMissingAt);
   // Anything not placed yet (shouldn't happen) keeps its place at the end.
   for (const page of figma.root.children) if (!order.includes(page)) order.push(page);
   return applyPageOrder(order);
