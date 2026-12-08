@@ -20,3 +20,22 @@ export const thumbnailPages = () => figma.root.children.filter((page) => isThumb
 /** Whether `node` is an "OLD Thumbnail" section, as Create makes them. */
 export const isOldThumbnailSection = (node: BaseNode): node is SectionNode =>
   node.type === 'SECTION' && node.name === OLD_THUMBNAIL_SECTION;
+
+// What Create places on a thumbnail page is marked (plugin data, invisible to users), so a
+// re-run can tell its own cover from one placed by hand or by an earlier plugin version
+// (which counts as an old cover, see thumbnailPageState in src/create).
+const PLACED_KEY = 'placedByCreate';
+
+/** Marks `node` as placed by Create. */
+export function markPlacedByCreate(node: SceneNode) {
+  node.setPluginData(PLACED_KEY, '1');
+}
+
+/** Whether Create placed `node` (see markPlacedByCreate). */
+export function isPlacedByCreate(node: SceneNode): boolean {
+  try {
+    return node.getPluginData(PLACED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}

@@ -38,6 +38,14 @@ export function progress(phase: string, operation: ProgressOperation = 'main') {
   figma.ui.postMessage({ type: 'progress', operation, phase });
 }
 
+/**
+ * Lets Figma deliver the messages posted so far (e.g. a phase) before going on: work that
+ * keeps Figma busy can otherwise hold them back until it's done, so the overlay never shows.
+ */
+export function letUiUpdate(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 /** The operation is done: the overlay hides (unless the other operation still runs). */
 export function progressDone(operation: ProgressOperation = 'main') {
   figma.ui.postMessage({ type: 'progress', operation, phase: null });

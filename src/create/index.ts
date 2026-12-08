@@ -25,7 +25,7 @@ import type { NewFileData } from '../types';
 import { FILLERS } from './fillers';
 import { isInstanceOf, THUMBNAIL, withComponentCache, type LibraryComponent } from '../library';
 import { namesMatch } from '../name-matching';
-import { isOldThumbnailSection, isThumbnailPageName, OLD_THUMBNAIL_SECTION } from '../thumbnail-page';
+import { isOldThumbnailSection, isPlacedByCreate, isThumbnailPageName, markPlacedByCreate, OLD_THUMBNAIL_SECTION } from '../thumbnail-page';
 import { saveBackupVersion } from '../backup';
 import { StoppedError } from '../progress';
 import { fileNameFor, nameFor } from '../placeholders';
@@ -73,17 +73,22 @@ async function buildFile(
    * `onProgress`: called with the phase, before the backup and before each template
    * page. It may throw a StoppedError (see src/progress.ts) to stop the run: before the
    * backup, nothing has changed; later, the run's changes are rolled back, as on an error.
+   * `thumbnailChanged`: the form differs from the cover it was pre-filled from, so a
+   * thumbnail Create placed earlier (alone on the thumbnail page) is wrapped as old and
+   * replaced, instead of being skipped (see thumbnailPageState).
    */
   {
     onZoomed,
     keepClearRight = 0,
     onProgress,
+    thumbnailChanged = false,
     renameFirst,
     skipMainPage,
   }: {
     onZoomed?: () => void;
     keepClearRight?: number;
     onProgress?: (phase: string) => void;
+    thumbnailChanged?: boolean;
     renameFirst?: { page: PageNode; newName: string; line: string; asMainPage?: boolean };
     skipMainPage?: { reason: string };
   } = {},
@@ -213,7 +218,7 @@ async function buildFile(
           const hasContent = (def.content ?? []).length > 0;
           const fillsEmptyPage = page.children.length === 0 && hasContent;
           const thumbnailState =
-            !fillsEmptyPage && hasContent && isThumbnailPageName(page.name) ? await thumbnailPageState(page) : 'current';
+            !fillsEmptyPage && hasContent && isThumbnailPageName(page.name) ? await thumbnailPageState(page, thumbnailChanged) : 'current';
           const updatesThumbnailPage = thumbnailState !== 'current';
           if (!fillsEmptyPage && !updatesThumbnailPage) {
             if (kind === 'exact') notices.push(`Skipped creating '${page.name.trimStart()}': already exists`);
@@ -252,6 +257,8 @@ async function buildFile(
         });
         if (oldSection) placeRightOf(oldSection, placed, gap);
         if (keptOldContent) placeLeftOf(placed, keptOldContent, gap);
+        // So a re-run knows this cover is its own (see thumbnailPageState).
+        if (isThumbnailPageName(page.name)) for (const node of placed) markPlacedByCreate(node);
         // Put the form data into whatever library components were placed.
         let placedThumbnail = false;
         for (const node of placed) {
@@ -439,18 +446,33 @@ const OLD_SECTION_PADDING = 100;
 
 /**
  * What an existing thumbnail page (with content) needs:
- * - 'current': nothing; it has the current thumbnail, or other content next to an
- *   "OLD Thumbnail" section from an earlier run (e.g. on a re-run). The section check
- *   doesn't depend on the library, so it holds even when the thumbnail isn't recognised.
+ * - 'current': nothing; it has the cover an earlier run placed (see markPlacedByCreate),
+ *   or other content next to an "OLD Thumbnail" section from an earlier run (e.g. on a
+ *   re-run). The section check doesn't depend on the library, so it holds even when the
+ *   thumbnail isn't recognised.
  * - 'only-old': only "OLD Thumbnail" sections are left (the new cover was deleted):
  *   a new cover goes in, without wrapping again.
- * - 'old': an old cover: its content is wrapped into an "OLD Thumbnail" section.
+ * - 'old': an old cover: its content is wrapped into an "OLD Thumbnail" section. Also a
+ *   current thumbnail that Create didn't place (by hand, or by an earlier plugin
+ *   version), so its values are pre-filled and its Project Info migrated like an old one's.
+ *   And, with `changed` (the form differs from what was pre-filled), a cover Create placed
+ *   alone on the page: it's replaced, and kept as old. Not next to an "OLD Thumbnail"
+ *   section (that would wrap a section into a section).
  */
-async function thumbnailPageState(page: PageNode): Promise<'current' | 'only-old' | 'old'> {
+async function thumbnailPageState(page: PageNode, changed = false): Promise<'current' | 'only-old' | 'old'> {
   const hasOldSection = page.children.some(isOldThumbnailSection);
   if (hasOldSection && page.children.every(isOldThumbnailSection)) return 'only-old';
-  if (hasOldSection || (await firstInstanceOf(page, THUMBNAIL)) !== null) return 'current';
+  if (hasOldSection) return 'current';
+  const thumbnail = await firstInstanceOf(page, THUMBNAIL);
+  if (thumbnail && isPlacedByCreate(topLevelOnPage(thumbnail))) return changed ? 'old' : 'current';
   return 'old';
+}
+
+/** The layer directly on the page that `node` is in (or `node` itself). */
+function topLevelOnPage(node: SceneNode): SceneNode {
+  let current: SceneNode = node;
+  while (current.parent && current.parent.type !== 'PAGE') current = current.parent as SceneNode;
+  return current;
 }
 
 /**

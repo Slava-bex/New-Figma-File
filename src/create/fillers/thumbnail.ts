@@ -7,7 +7,7 @@
 
 import { findInstances, PRODUCT, THUMBNAIL } from '../../library';
 import { namesMatch } from '../../name-matching';
-import { hasProperty, hide, setProperties, show, variantOptions } from '../helpers';
+import { hasProperty, setProperties, show, variantOptions } from '../helpers';
 import type { Filler } from '.';
 
 export const fillThumbnail: Filler = async (root, data) => {
@@ -51,18 +51,18 @@ export const fillThumbnail: Filler = async (root, data) => {
 /**
  * One known product uses its own variant. Anything else (an "Other" name,
  * or several products) uses the "Custom" variant with the names as its label.
- * No product hides the pill (the "None" variant still draws an empty outline).
+ * No product uses the "None" variant. The pill is never hidden.
  */
 async function fillProduct(pill: InstanceNode, products: string[]) {
-  if (products.length === 0) {
-    hide(pill);
-    return;
-  }
   // The library has no property for the pill's visibility: it's the layer itself,
-  // which an earlier run (or a person) may have hidden. Set means shown.
+  // which an earlier version of the plugin (or a person) may have hidden. Set means shown.
   show(pill);
   const { product, customName } = PRODUCT.properties;
   const options = await variantOptions(pill, product);
+  if (products.length === 0) {
+    await setProperties(pill, { [product]: options.find((o) => namesMatch(o, 'None')) ?? 'None' });
+    return;
+  }
   // Matched like page names (see namesMatch): capitals, emojis, symbols, punctuation and spacing don't count.
   const known = products.length === 1 ? options.find((o) => namesMatch(o, products[0])) : undefined;
   if (known) {

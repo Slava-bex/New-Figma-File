@@ -34,11 +34,11 @@ import {
   WINDOW_SHOW_FALLBACK,
 } from './src/window-position';
 import { debugLog, enableDebugLog } from './src/debug-log';
-import { progress, progressDone, requestStop, startOperation, StoppedError } from './src/progress';
+import { letUiUpdate, progress, progressDone, requestStop, startOperation, StoppedError } from './src/progress';
 
 type UIMessage =
   | { type: 'ready'; figmaWindow?: FigmaWindow }
-  | { type: 'create-file'; data: NewFileData }
+  | { type: 'create-file'; data: NewFileData; thumbnailChanged?: boolean }
   | { type: 'open-url'; url: string }
   | { type: 'resize'; height: number }
   | { type: 'debug-clear-contributor' }
@@ -69,7 +69,7 @@ const DEBUG_TO_CONSOLE = false;
 const DEBUG_WINDOW_POSITION = false;
 
 // EXPERIMENTAL: prefill-from-old-cover (start)
-// For files with an old cover, Figma only: pre-fills the form from the old cover, and
+// For files with an old cover (Figma and FigJam): pre-fills the form from the old cover, and
 // after Create, fills the new cover's Project Info from the old one: its Project Team and additional links (reported on
 // the done page). See src/experimental/prefill-from-old-cover (also for how to remove it).
 const PREFILL_FROM_OLD_COVER = true;
@@ -133,11 +133,12 @@ async function sendDebug(extra: Record<string, unknown> = {}) {
 }
 
 // Figma design files get the full plugin; FigJam gets only its own template
-// ("editor": "figjam"), opened straight on the form, and no capture tool.
+// ("editor": "figjam"), opened straight on the form, and no capture tool (pre-fill
+// from an old cover works in both).
 if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
   const editor = figma.editorType;
   const capture = CAPTURE && editor === 'figma';
-  const prefillFromOldCover = PREFILL_FROM_OLD_COVER && editor === 'figma'; // EXPERIMENTAL: prefill-from-old-cover
+  const prefillFromOldCover = PREFILL_FROM_OLD_COVER; // EXPERIMENTAL: prefill-from-old-cover
   // TEMPORARY: clean-up-button (start)
   // Decided on launch; the file is only looked at when any flag is on.
   const worthCleaningUpHere = (CLEAN_UP_BOX_ON_DONE || CLEAN_UP_BOX_ON_FORM || CLEAN_UP_AFTER_CREATE) && editor === 'figma' && worthCleaningUp();
@@ -216,7 +217,10 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
           if (foundChanged) figma.ui.postMessage({ type: 'old-cover', found });
           if (createdOnce) return;
           progress('Reading old thumbnail', 'prefill'); // ends when the UI gets the values
+          await letUiUpdate();
+          const started = Date.now();
           const values = await readOldCoverValues(DEBUG_PREFILL).catch(() => ({}));
+          debugLog(`Pre-fill: read the old cover in ${Date.now() - started} ms`);
           figma.ui.postMessage({ type: 'old-cover-values', values });
         });
       }
@@ -344,6 +348,8 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
           // The zoom keeps the result clear of where the window then goes (nothing if it stays put).
           keepClearRight: rightCenterCover(),
           onProgress: (phase) => progress(phase),
+          // The form differs from what pre-fill read: a thumbnail Create placed is replaced (and kept as old).
+          thumbnailChanged: !!msg.thumbnailChanged,
           // An old Ready for Dev or Playground subpage becomes the main design page first, so // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
           // Create doesn't make a new one (its parent is then removed by the Clean up after Create). // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
           renameFirst: (cleanUpAfterCreate && (await promotionBeforeCreate(data))) || undefined, // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers

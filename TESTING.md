@@ -8,7 +8,7 @@ Run through this before publishing, and after bigger changes. Use copies of real
 
 - [ ] Each template creates its pages in order, with dividers and subpages in the right place.
 - [ ] The thumbnail shows the title, description (shown only when filled in), contributors, product and data protection from the form.
-- [ ] Products: one known product, "Other" with a name, and several products (shows the names together). With no product selected, the pill is hidden.
+- [ ] Products: one known product, "Other" with a name, and several products (shows the names together). With no product selected, the pill shows and is set to None. A pill hidden by hand (or by an earlier version) is shown again.
 - [ ] A GitHub issue URL fills the cover's GitHub link: "Issue #1234", then "Link", which opens the issue.
 - [ ] An issue number alone ("12345" or "#12345"), typed or pasted, becomes "https://github.com/bookingexperts/monorepo/issues/12345" (the placeholder's link) on paste and when leaving the field.
 - [ ] The file thumbnail is set (check the file browser).
@@ -20,7 +20,9 @@ Run through this before publishing, and after bigger changes. Use copies of real
 - [ ] Shows "No changes applied.", lists the skipped pages, and offers **Re-create file structure**.
 - [ ] No clean-up actions: no divider or "Moved" lines.
 - [ ] Delete one page, click **Re-create file structure**: only that page comes back.
-- [ ] The thumbnail page isn't wrapped into an "OLD Thumbnail" section again.
+- [ ] The thumbnail page isn't wrapped into an "OLD Thumbnail" section again (for a cover placed by 5.1.4 or later).
+- [ ] A cover placed by 5.1.4 or later, alone on its thumbnail page (no "OLD Thumbnail" section), reopened: unchanged pre-filled form → "Skipped creating '📷 Thumbnail': already exists". Change any field (e.g. the title) → it's wrapped into "OLD Thumbnail" and a new cover with the form's values is placed; team, links and status are migrated. Change it back before Create → skipped again. Also in FigJam. <!-- EXPERIMENTAL: prefill-from-old-cover -->
+- [ ] A thumbnail page with only a new cover that Create didn't place (by hand, or by a version before 5.1.4): Create wraps it into an "OLD Thumbnail" section, places a new cover, pre-fills from it and migrates the team and links.
 - [ ] Delete the new cover, keeping only the "OLD Thumbnail" section, and re-run: a new cover is placed to the left of the section, without a second wrap.
 
 ## 3. Old file clean-up
@@ -60,6 +62,7 @@ Run through this before publishing, and after bigger changes. Use copies of real
 - [ ] Product list has BEX App Store and bookingexperts.com (after Butler); ticking one alone sets the thumbnail's product pill to it.
 - [ ] File name fallbacks (also without any cover), only for fields the cover leaves empty: a file named "#12345 …" pre-fills the GitHub link "https://github.com/bookingexperts/monorepo/issues/12345"; a file named "PMS - Virtual Credit Cards" (or "Guest Portal: …") ticks that product, but "PMSX …" doesn't. A product from the cover wins. <!-- EXPERIMENTAL: prefill-from-old-cover -->
 - [ ] Old cover with additional links (e.g. "FigJam" + "Link"): after Create, the new cover's Additional Link Container gets them in place of its placeholder, as the fitting variant ("FigJam" → Figma, otherwise None), with the old texts and URL; the done page shows "Additional links: added FigJam" under "Project info". Running "Fill project info" again adds nothing twice. <!-- EXPERIMENTAL: prefill-from-old-cover -->
+- [ ] Old Project Info with two GitHub links in its main Link Container, each with a title (e.g. Guest Portal - #34132 - UI Expansion: "Guest portal UI expansion" #34132, "Unified Portal Branding & Accounts" #37215): after Create, the new GitHub link keeps the old title "Guest portal UI expansion" instead of "Issue #34132" ("GitHub link: kept the old title …"), and the second one is added to the main Link Container (where it was), after the first, as a GitHub link with its title and URL, its "Link" underlined like the old one ("Links: added …"). Links from an old Additional Link Container still go to the new Additional Link Container. A title typed in the new GitHub link isn't replaced. <!-- EXPERIMENTAL: prefill-from-old-cover -->
 - [ ] No content is lost anywhere.
 - [ ] Version history has "Before file structure change", with the plugin name and version in the description. Restoring it brings the file back as it was.
 - [ ] The success message ends with "Backup stored in Version history."
@@ -68,9 +71,10 @@ Run through this before publishing, and after bigger changes. Use copies of real
 
 - [ ] Fresh board: opens straight on the form, with "Insert thumbnail" and the version link next to the heading.
 - [ ] Creates the template's pages; "Page 1" becomes the title page.
-- [ ] Product: collapsed by default ("Product", Optional). Left closed or with nothing ticked, the thumbnail has no product pill. With products ticked (also after collapsing again), the pill shows them, also when inserting again on a thumbnail whose pill was hidden.
-- [ ] Done page shows the "Set as thumbnail" reminder, animated once, and "Suggested file name".
+- [ ] Product: collapsed by default ("Product", Optional). Left closed or with nothing ticked, the thumbnail's product pill is set to None (not hidden). With products ticked (also after collapsing again), the pill shows them, also when inserting again on a thumbnail whose pill was hidden.
+- [ ] Done page shows the "Set as thumbnail" reminder and "Suggested file name", both animated once, at the same time.
 - [ ] Board that already has its own pages: no extra title page, and no message about it.
+- [ ] Board with an old (or hand-placed) thumbnail on its Thumbnail page: the form opens pre-filled (with the "Reading old thumbnail" overlay while it reads); ticked products open the Product section. Insert thumbnail wraps the old one into an "OLD Thumbnail" section, and the done page lists what "Project info" migrated (team, links, status). <!-- EXPERIMENTAL: prefill-from-old-cover -->
 - [ ] Board with content: Version history has "Before inserting thumbnail" (not "Before file structure change"), its description saying the plugin inserted the thumbnail.
 
 ## 5. Problems and environment
@@ -94,7 +98,7 @@ Run through this before publishing, and after bigger changes. Use copies of real
 - [ ] The back button on the done page returns to the form with the values kept.
 - [ ] Looks right in both light and dark theme.
 - [ ] Loading overlay: during a Create that takes a moment, the whole window is covered (form background, see-through, blurred) with a spinner and the phase: "Saving a backup", "Creating new structure" (FigJam: "Inserting the thumbnail"), and in old files "Checking existing pages" and "Cleaning up leftovers". Quick operations don't flash it. Light and dark theme.
-- [ ] While reading an old cover (a file with an old thumbnail, on open): never over the File type list; opening the form while it still reads covers it right away with "Reading old thumbnail" (the form slides in underneath, no delay or fade-in), and clicking the overlay hides it so the form can be used. Going back to the File type list hides it. <!-- EXPERIMENTAL: prefill-from-old-cover -->
+- [ ] While reading an old cover (a file with an old thumbnail, on open): never over the File type list; opening the form while it still reads covers it right away with "Reading old thumbnail" (the form slides in underneath, no delay or fade-in), and clicking the overlay hides it so the form can be used. Going back to the File type list hides it. Also when pre-filling from a new cover (no "OLD Thumbnail" section). <!-- EXPERIMENTAL: prefill-from-old-cover -->
 - [ ] Clicking the overlay during Create asks "Stop the operation?". Continue: it goes on. Stop: "Stopping…", then the form is back with "Create stopped. Its changes were undone." and the file as it was.
 - [ ] A new phase text replaces the old one with a short slide up: the old one fades out, the new one slides into place (not with Reduce motion on).
 - [ ] After 30 seconds the question appears by itself (Continue asks again 30 seconds later).

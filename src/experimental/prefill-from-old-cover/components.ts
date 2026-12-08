@@ -10,8 +10,11 @@ export const PROJECT_INFO: LibraryComponent = {
   key: '6f9c5dd8932c76f2c605ac4b8871ede80f2a2d10',
 };
 
-/** The Project Info's "Additional Link Container" slot, by layer id (the same in every version). */
+/** The Project Info's "Additional Link Container" slot, by layer id (the same in every version; older ones lack it). */
 export const ADDITIONAL_LINKS_SLOT = '3576:1910';
+
+/** The Project Info's main "Link Container" slot (with the GitHub link Create fills), by layer id. */
+export const LINKS_SLOT = '3576:1906';
 
 /** Older thumbnails' file type badge: its "App" variant is the product, e.g. "PMS" (component set). */
 export const OLD_FILE_TYPE_BADGE: LibraryComponent = {
