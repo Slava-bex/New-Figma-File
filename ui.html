@@ -396,6 +396,62 @@
       }
     }
 
+    /* Loading overlay (see "Loading overlay" in the script): over the whole window, the
+       form's background, see-through and blurred, with a spinner and the phase. */
+    #busy {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: var(--spacer-3);
+      padding: var(--spacer-4);
+      text-align: center;
+      background: color-mix(in srgb, var(--figma-color-bg) 70%, transparent);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      visibility: hidden;
+      opacity: 0;
+      transition: opacity var(--motion-page) ease-out, visibility 0s linear var(--motion-page);
+    }
+    #busy.shown {
+      visibility: visible;
+      opacity: 1;
+      transition: opacity var(--motion-page) ease-out;
+    }
+    #busy p {
+      margin: 0;
+      color: var(--figma-color-text);
+      font: var(--body-medium-font);
+    }
+    #busy-phase { font-weight: var(--body-medium-strong-fontWeight); }
+    #busy-stop {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--spacer-2);
+    }
+    .busy-actions {
+      display: flex;
+      gap: var(--spacer-2);
+    }
+    .spinner {
+      width: 24px;
+      height: 24px;
+      box-sizing: border-box;
+      border-radius: 50%;
+      border: 2px solid var(--figma-color-border);
+      border-top-color: var(--figma-color-text-brand, var(--figma-color-bg-brand, #0D99FF));
+      animation: spin 800ms linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    /* The spinner keeps turning with reduced motion (slower): it's what says the plugin is busy. */
+    @media (prefers-reduced-motion: reduce) {
+      .spinner { animation: spin 1600ms linear infinite !important; }
+    }
+
     /* Debug panel (DEBUG in code.ts) */
     #debug {
       margin: 0 var(--spacer-4) var(--spacer-4);
@@ -608,6 +664,8 @@
             <fig-checkbox name="product" value="Contractor Portal" label="Contractor Portal"></fig-checkbox>
             <fig-checkbox name="product" value="Media Library" label="Media Library"></fig-checkbox>
             <fig-checkbox name="product" value="Butler" label="Butler"></fig-checkbox>
+            <fig-checkbox name="product" value="BEX App Store" label="BEX App Store"></fig-checkbox>
+            <fig-checkbox name="product" value="bookingexperts.com" label="bookingexperts.com"></fig-checkbox>
             <fig-checkbox id="product-other" name="product" value="Other" label="Other"></fig-checkbox>
           </fig-stack>
           <fig-stack direction="vertical" class="indented" id="product-other-field" full hidden>
@@ -762,6 +820,19 @@
         <dl id="debug-info"></dl>
       </div>
     </aside>
+  </div>
+
+  <!-- Loading overlay, while the plugin is busy (see "Loading overlay" in the script). -->
+  <div id="busy" role="status" aria-live="polite">
+    <div class="spinner" aria-hidden="true"></div>
+    <p id="busy-phase"></p>
+    <div id="busy-stop" hidden>
+      <p>Stop the operation?</p>
+      <div class="busy-actions">
+        <fig-button id="busy-stop-run">Stop</fig-button>
+        <fig-button id="busy-continue" variant="secondary">Continue</fig-button>
+      </div>
+    </div>
   </div>
 
   <!-- figui3 components are inlined here at build time (scripts/build-ui.mjs) -->
@@ -1206,6 +1277,81 @@
       };
     }
 
+    // ---- Loading overlay ----
+    // Covers the window while the plugin is busy, with the phase it's in ("Creating new
+    // structure"), as the plugin reports it (see src/progress.ts). Two operations:
+    // - main (Create, Clean up, Fill project info, Capture): clicking the overlay, or
+    //   BUSY_TOO_LONG, asks "Stop the operation?". Stop: the plugin stops at its next
+    //   step; if it hasn't within BUSY_STOP_GRACE (a step hangs), the plugin closes.
+    // - prefill (reading the old cover): clicking the overlay hides it, showing the form.
+    // Only shows after BUSY_SHOW_DELAY, so quick operations don't flash it.
+    const BUSY_SHOW_DELAY = 300;
+    const BUSY_TOO_LONG = 30_000;
+    const BUSY_STOP_GRACE = 5_000;
+    const busyOverlay = $('#busy');
+    const busyStop = $('#busy-stop');
+    const busyPhases = { main: null, prefill: null };
+    let prefillOverlayDismissed = false;
+    let stopping = false;
+    let busyShowTimer = 0;
+    let busyTooLongTimer = 0;
+    let busyStopTimer = 0;
+
+    function setBusyPhase(operation, phase) {
+      const started = phase && !busyPhases[operation];
+      busyPhases[operation] = phase;
+      if (operation === 'prefill' && started) prefillOverlayDismissed = false;
+      if (operation === 'main' && started) restartTooLongTimer();
+      if (operation === 'main' && !phase) {
+        clearTimeout(busyTooLongTimer);
+        clearTimeout(busyStopTimer);
+        stopping = false;
+        busyStop.hidden = true;
+      }
+      renderBusy();
+    }
+    function renderBusy() {
+      const phase = busyPhases.main ?? (prefillOverlayDismissed ? null : busyPhases.prefill);
+      if (!phase) {
+        clearTimeout(busyShowTimer);
+        busyShowTimer = 0;
+        busyOverlay.classList.remove('shown');
+        app.inert = false;
+        return;
+      }
+      $('#busy-phase').textContent = stopping ? 'Stopping…' : phase;
+      if (busyOverlay.classList.contains('shown') || busyShowTimer) return;
+      busyShowTimer = setTimeout(() => {
+        busyShowTimer = 0;
+        busyOverlay.classList.add('shown');
+        app.inert = true; // no typing or clicking in the form underneath
+      }, BUSY_SHOW_DELAY);
+    }
+    function restartTooLongTimer() {
+      clearTimeout(busyTooLongTimer);
+      busyTooLongTimer = setTimeout(askToStop, BUSY_TOO_LONG);
+    }
+    function askToStop() {
+      if (busyPhases.main && !stopping) busyStop.hidden = false;
+    }
+    busyOverlay.addEventListener('click', (event) => {
+      if (busyStop.contains(event.target)) return;
+      if (busyPhases.main) return askToStop();
+      prefillOverlayDismissed = true;
+      renderBusy();
+    });
+    $('#busy-stop-run').addEventListener('click', () => {
+      stopping = true;
+      busyStop.hidden = true;
+      renderBusy();
+      post({ type: 'stop' });
+      busyStopTimer = setTimeout(() => post({ type: 'close' }), BUSY_STOP_GRACE);
+    });
+    $('#busy-continue').addEventListener('click', () => {
+      busyStop.hidden = true;
+      restartTooLongTimer();
+    });
+
     // Busy while the plugin builds the file (importing library components can take a moment).
     const createButton = $('#create');
     // FigJam changes these (see the init message).
@@ -1434,6 +1580,10 @@
     $('#external-access').addEventListener('change', () => editedByUser.add('external-access'));
     productGroup.addEventListener('change', () => editedByUser.add('products'));
     const comparableName = (text) => String(text).normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+    // Old notations of products on old covers, and the product in the list they mean.
+    const OLD_PRODUCT_NAMES = { 'Website': 'bookingexperts.com', 'Planbord': 'PMS', 'App Store': 'BEX App Store' };
+    const oldProductName = Object.fromEntries(Object.entries(OLD_PRODUCT_NAMES).map(([old, now]) => [comparableName(old), now]));
+    const currentProductName = (product) => oldProductName[comparableName(product)] ?? product;
     // The products ticked by the last pre-fill (a newer one replaces them).
     let prefilledProducts = [];
     // DEBUG_PREFILL (code.ts): the debug box shows what the last pre-fill did, one line per field.
@@ -1492,7 +1642,7 @@
         const products = [...productGroup.querySelectorAll('fig-checkbox')].filter((checkbox) => checkbox !== otherCheckbox);
         for (const checkbox of prefilledProducts) checkbox.checked = false;
         prefilledProducts = products.filter((checkbox) =>
-          (values.products ?? []).some((product) => comparableName(product) === comparableName(checkbox.value)),
+          (values.products ?? []).some((product) => comparableName(currentProductName(product)) === comparableName(checkbox.value)),
         );
         if (prefilledProducts.length) {
           lines.push(`Product: ticked ${prefilledProducts.map((checkbox) => checkbox.value).join(', ')}${source}`);
@@ -1623,6 +1773,7 @@
 
     window.addEventListener('message', (event) => {
       const msg = event.data?.pluginMessage;
+      if (msg?.type === 'progress') setBusyPhase(msg.operation === 'prefill' ? 'prefill' : 'main', msg.phase ?? null);
       if (msg?.type === 'capture-result') showCapture(msg);
       // EXPERIMENTAL: prefill-from-old-cover (start)
       if (msg?.type === 'project-info-result') showProjectInfo(msg.lines ?? []);
@@ -1632,7 +1783,14 @@
         oldCoverFound = !!msg.found;
         if (!stepType.hidden) placeProjectInfo('type');
       }
-      if (msg?.type === 'old-cover-values') prefillFromOldCover(msg.values ?? {});
+      if (msg?.type === 'old-cover-values') {
+        setBusyPhase('prefill', 'Pre-filling the form');
+        try {
+          prefillFromOldCover(msg.values ?? {});
+        } finally {
+          setBusyPhase('prefill', null); // the read started it (see 'progress')
+        }
+      }
       // EXPERIMENTAL: prefill-from-old-cover (end)
       if (msg?.type === 'clean-up-result') showCleanUpReport(!!msg.check, msg.lines ?? []); // TEMPORARY: clean-up-button
       // The plugin shows the error itself; just make the form usable again.

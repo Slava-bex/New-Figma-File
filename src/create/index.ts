@@ -23,10 +23,11 @@ import {
 } from '../templates';
 import type { NewFileData } from '../types';
 import { FILLERS } from './fillers';
-import { isInstanceOf, THUMBNAIL, type LibraryComponent } from '../library';
+import { isInstanceOf, THUMBNAIL, withComponentCache, type LibraryComponent } from '../library';
 import { namesMatch } from '../name-matching';
 import { isOldThumbnailSection, isThumbnailPageName, OLD_THUMBNAIL_SECTION } from '../thumbnail-page';
 import { saveBackupVersion } from '../backup';
+import { StoppedError } from '../progress';
 import { fileNameFor, nameFor } from '../placeholders';
 import { CreateContext, placeComponent, setFileThumbnail, solid, type Parent } from './helpers';
 import {
@@ -49,11 +50,14 @@ const DEFAULT_CONTAINER = { padding: 100, gap: 100, minSize: 100 };
 /** Fills placeholders like [Product] in a page or layer name. */
 type Names = (text: string) => string;
 
+/** createFile, remembering instances' components meanwhile (see withComponentCache). */
+export const createFile: typeof buildFile = (...args) => withComponentCache(() => buildFile(...args));
+
 /**
  * Builds the file and returns the suggested file name (plugins can't rename the
  * file themselves) and any template warnings to show afterwards.
  */
-export async function createFile(
+async function buildFile(
   data: NewFileData,
   /**
    * `onZoomed`: called once the run has zoomed to the result (the thumbnail).
@@ -64,13 +68,18 @@ export async function createFile(
    * `skipMainPage`: when the file lacks the main design page and the template gives it
    * no content, no new one is made (nor is "Page 1" taken over), e.g. because the file
    * has design pages of its own; `reason` is shown under the done page's warnings.
+   * `onProgress`: called with the phase, before the backup and before each template
+   * page. It may throw a StoppedError (see src/progress.ts) to stop the run: before the
+   * backup, nothing has changed; later, the run's changes are rolled back, as on an error.
    */
   {
     onZoomed,
+    onProgress,
     renameFirst,
     skipMainPage,
   }: {
     onZoomed?: () => void;
+    onProgress?: (phase: string) => void;
     renameFirst?: { page: PageNode; newName: string; line: string; asMainPage?: boolean };
     skipMainPage?: { reason: string };
   } = {},
@@ -89,7 +98,9 @@ export async function createFile(
   figma.skipInvisibleInstanceChildren = false;
 
   // A version to go back to, saved before anything changes (only for files with content).
+  onProgress?.('Saving a backup');
   const backup = await saveBackupVersion();
+  const buildingPhase = editor === 'figjam' ? 'Inserting the thumbnail' : 'Creating new structure';
 
   const names: Names = (text) => nameFor(text, template, data);
   const ctx = new CreateContext();
@@ -138,6 +149,7 @@ export async function createFile(
   try {
     for (const [index, def] of template.pages.entries()) {
       try {
+        onProgress?.(buildingPhase);
         const isMain = !!template.mainDesignPage && def.name === template.mainDesignPage;
         // A subpage only matches the subpages of its parent's page in the file; a
         // top-level page only matches the file's top-level pages.
@@ -255,6 +267,7 @@ export async function createFile(
         }
       } catch (error) {
         ctx.rollback();
+        if (error instanceof StoppedError) throw error;
         const message = error instanceof Error ? error.message : String(error);
         throw new Error(`${message} (page "${def.name}")`);
       }

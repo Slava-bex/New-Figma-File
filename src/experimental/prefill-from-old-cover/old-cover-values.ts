@@ -11,7 +11,7 @@
 // pre-filling never shows a validation message. A value that can't be read is left
 // out without a warning; only the developer console says why.
 
-import { findInstances, GITHUB_LINK, PRODUCT, THUMBNAIL, variantValue } from '../../library';
+import { findInstances, GITHUB_LINK, PRODUCT, THUMBNAIL, variantValue, withComponentCache } from '../../library';
 import { nameForMatching } from '../../name-matching';
 import { cleanGithubIssueUrl, cleanText, LIMITS } from '../../sanitize';
 import { isOldThumbnailSection, thumbnailPages } from '../../thumbnail-page';
@@ -41,8 +41,11 @@ export interface OldCoverValues {
 // The product candidates looked at, when tracing (see readOldCoverValues).
 let productTrace: string[] | null = null;
 
+/** readOldCoverValues, remembering instances' components meanwhile (see withComponentCache). */
+export const readOldCoverValues: typeof readValues = (...args) => withComponentCache(() => readValues(...args));
+
 /** The old cover's values (see above); none without an old cover. `trace`: also say where the product came from. */
-export async function readOldCoverValues(trace = false): Promise<OldCoverValues> {
+async function readValues(trace = false): Promise<OldCoverValues> {
   const values: OldCoverValues = { fileName: figma.root.name };
   let old: SceneNode[] = [];
   try {
@@ -130,7 +133,7 @@ async function oldTitle(old: SceneNode[]): Promise<string | undefined> {
       if (!isTitle || !isVisibleWithin(text, root)) continue;
       const instances = instancesAround(text, root);
       if (instances.some((instance) => nameForMatching(instance.name).includes('status'))) continue;
-      candidates.push({ text: text.characters, depth: instances.length });
+      candidates.push({ text: displayedText(text), depth: instances.length });
     }
   }
   // Fewest nested instances first; otherwise in layer order (the sort keeps it).
@@ -139,6 +142,26 @@ async function oldTitle(old: SceneNode[]): Promise<string | undefined> {
     if (title) return title;
   }
   return undefined;
+}
+
+/**
+ * A text layer's text as Figma shows it: with its text case applied ("maintenance page"
+ * set to Title Case shows as "Maintenance Page"), per styled part. Small caps stay as typed.
+ */
+function displayedText(text: TextNode): string {
+  try {
+    return text
+      .getStyledTextSegments(['textCase'])
+      .map(({ characters, textCase }) => {
+        if (textCase === 'UPPER') return characters.toUpperCase();
+        if (textCase === 'LOWER') return characters.toLowerCase();
+        if (textCase === 'TITLE') return characters.replace(/(^|[^\p{L}\p{N}'’])(\p{L})/gu, (_, before, letter) => before + letter.toUpperCase());
+        return characters;
+      })
+      .join('');
+  } catch {
+    return text.characters;
+  }
 }
 
 /** The instances `node` is nested in, up to `root`. */

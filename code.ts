@@ -13,7 +13,7 @@ import { checkCleanUp, cleanUpFile, worthCleaningUp } from './src/create/clean-u
 import { movedLinePage } from './src/create/page-structure'; // TEMPORARY: clean-up-button
 import { ownMainPagesBeforeCreate, promotionBeforeCreate } from './src/create/clean-up'; // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
 import { unavailableFields } from './src/availability';
-import { fillProjectInfo, readOldCoverValues, watchOldCover } from './src/experimental/prefill-from-old-cover'; // EXPERIMENTAL: prefill-from-old-cover
+import { fillProjectInfo, fillStatusFromOldCover, readOldCoverValues, watchOldCover } from './src/experimental/prefill-from-old-cover'; // EXPERIMENTAL: prefill-from-old-cover
 import { sanitize } from './src/sanitize';
 import { fileNameFor } from './src/placeholders';
 import { checkTemplates, findTemplate, templateSummaries } from './src/templates';
@@ -32,6 +32,7 @@ import {
   WIDTH,
 } from './src/window-position';
 import { debugLog, enableDebugLog } from './src/debug-log';
+import { progress, progressDone, requestStop, startOperation, StoppedError } from './src/progress';
 
 type UIMessage =
   | { type: 'ready'; figmaWindow?: FigmaWindow }
@@ -42,7 +43,9 @@ type UIMessage =
   | { type: 'debug-file-name'; data: NewFileData }
   | { type: 'fill-project-info' } // EXPERIMENTAL: prefill-from-old-cover
   | { type: 'clean-up'; data: NewFileData; check: boolean } // TEMPORARY: clean-up-button
-  | { type: 'capture-file' };
+  | { type: 'capture-file' }
+  | { type: 'stop' } // the overlay's Stop: the main operation stops at its next step
+  | { type: 'close' }; // the overlay's Stop didn't stop it in time: the plugin closes
 
 // Shows a "Capture this file as JSON template" tool on the File type step: turns the
 // open file into a template file for templates/ (see templates/README.md).
@@ -112,8 +115,10 @@ async function cleanUpReport(check: boolean, data: NewFileData | string): Promis
 /** Clean up right after Create: what it did (nothing: no lines), and the pages it removed. Never throws: a problem is a line. */
 async function runCleanUpAfterCreate(data: NewFileData): Promise<{ lines: string[]; removedPages: string[] }> {
   try {
+    progress('Cleaning up leftovers');
     return await cleanUpFile(data);
   } catch (error) {
+    if (error instanceof StoppedError) return { lines: ['Stopped before cleaning up leftovers'], removedPages: [] };
     console.error(error);
     return { lines: [`Couldn't clean up: ${error instanceof Error ? error.message : String(error)}`], removedPages: [] };
   }
@@ -197,6 +202,7 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
         watchOldCover(async ({ found, foundChanged }) => {
           if (foundChanged) figma.ui.postMessage({ type: 'old-cover', found });
           if (createdOnce) return;
+          progress('Reading old thumbnail', 'prefill'); // ends when the UI gets the values
           const values = await readOldCoverValues(DEBUG_PREFILL).catch(() => ({}));
           figma.ui.postMessage({ type: 'old-cover-values', values });
         });
@@ -216,7 +222,20 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
       return;
     }
 
+    // The loading overlay's Stop (see src/progress.ts). Handled while the operation still
+    // runs: it's waiting for Figma, so this message gets through.
+    if (msg.type === 'stop') {
+      requestStop();
+      return;
+    }
+    if (msg.type === 'close') {
+      figma.closePlugin('Stopped. Changes made so far stay: undo them, or restore the backup from Version history.');
+      return;
+    }
+
     if (msg.type === 'capture-file' && capture) {
+      startOperation();
+      progress('Capturing the file');
       try {
         const result = await captureFile();
         console.log(`Captured file as JSON. Warnings (${result.warnings.length}):\n${result.warnings.join('\n')}`);
@@ -224,6 +243,8 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
       } catch (error) {
         console.error(error);
         figma.ui.postMessage({ type: 'capture-result', error: error instanceof Error ? error.message : String(error) });
+      } finally {
+        progressDone();
       }
       return;
     }
@@ -232,11 +253,15 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
     // Never stops the plugin; everything goes into the box's report.
     if (msg.type === 'fill-project-info' && prefillFromOldCover) {
       let lines: string[];
+      startOperation();
+      progress('Filling project info');
       try {
         lines = await fillProjectInfo();
       } catch (error) {
         console.error(error);
         lines = [`Couldn't fill the project info: ${error instanceof Error ? error.message : String(error)}`];
+      } finally {
+        progressDone();
       }
       debugLog(`Fill project info:\n${lines.join('\n')}`);
       figma.ui.postMessage({ type: 'project-info-result', lines });
@@ -250,7 +275,9 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
     // nothing is required.
     if (msg.type === 'clean-up' && (cleanUpBoxOnDone || cleanUpBoxOnForm)) {
       const data = sanitize(msg.data, unavailable[msg.data.fileType] ?? [], { complete: false });
-      const lines = await cleanUpReport(msg.check, data);
+      startOperation();
+      progress(msg.check ? 'Checking leftovers' : 'Cleaning up leftovers');
+      const lines = await cleanUpReport(msg.check, data).finally(() => progressDone());
       figma.ui.postMessage({ type: 'clean-up-result', check: msg.check, lines });
       return;
     }
@@ -295,9 +322,12 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
       const saveResult = await saveContributorName(data.contributors);
       await sendDebug({ lastSave: saveResult });
 
+      startOperation();
       try {
+        if (cleanUpAfterCreate) progress('Checking existing pages'); // TEMPORARY: clean-up-button
         const result = await createFile(data, {
           onZoomed: () => void moveToRightCenter(),
+          onProgress: (phase) => progress(phase),
           // An old Ready for Dev or Playground subpage becomes the main design page first, so // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
           // Create doesn't make a new one (its parent is then removed by the Clean up after Create). // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
           renameFirst: (cleanUpAfterCreate && (await promotionBeforeCreate(data))) || undefined, // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
@@ -326,18 +356,34 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
         figma.ui.postMessage({ type: 'created', fileName: named ? null : fileName, changed, skipped, warnings, cleanup, backedUp });
         // EXPERIMENTAL: prefill-from-old-cover (start)
         // Then fills the new cover's Project Info (team, additional links) from the old cover, without holding up
-        // the done page; what it did is added to the done page (nothing if there was nothing to do).
+        // the done page, and sets an old status on the new thumbnail ("Paused" → On-Hold); what they did is added
+        // to the done page (nothing if there was nothing to do).
         if (prefillFromOldCover) {
-          fillProjectInfo({ auto: true })
-            .then((lines) => {
-              if (lines.length) figma.ui.postMessage({ type: 'project-info-auto', lines });
-            })
-            .catch((error) => console.warn("Couldn't fill the project info", error));
+          const status = fillStatusFromOldCover().catch((error) => {
+            console.warn("Couldn't set the thumbnail's status", error);
+            return [];
+          });
+          const projectInfo = fillProjectInfo({ auto: true }).catch((error) => {
+            console.warn("Couldn't fill the project info", error);
+            return [];
+          });
+          void Promise.all([status, projectInfo]).then((results) => {
+            const lines = results.flat();
+            if (lines.length) figma.ui.postMessage({ type: 'project-info-auto', lines });
+          });
         }
         // EXPERIMENTAL: prefill-from-old-cover (end)
       } catch (error) {
+        // Stopped from the overlay: Create rolled back its changes (see onProgress in src/create).
+        if (error instanceof StoppedError) {
+          figma.notify('Create stopped. Its changes were undone.');
+          figma.ui.postMessage({ type: 'create-failed' });
+          return;
+        }
         console.error(error);
         return fail(error instanceof Error ? error.message : String(error));
+      } finally {
+        progressDone();
       }
     }
   };

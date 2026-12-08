@@ -54,6 +54,10 @@ Run through this before publishing, and after bigger changes. Use copies of real
 - [ ] Two or more such subpages with names of their own and real content (e.g. "📐 Specs" › "Virtual Creditcards" and "🎨 Playground" › "Payments flow"), no main design page yet: Create adds no empty main design page (nor takes over "Page 1"; a main design page with template content would still be added), and the done page's Structure says "Skipped creating '🚧 CONCEPT: …': existing design pages found" (with `DEBUG_TO_CONSOLE`, the console lists them). The file's other pages go where the main design page would be; running Create again moves nothing (no "Moved …" lines). Only with `CLEAN_UP_AFTER_CREATE`. With one of them generic (e.g. "Exploration"), Create adds the main design page as before.
 <!-- TEMPORARY: old-file-leftovers (end) -->
 - [ ] No "OLD Thumbnail" section, but a new cover (a file made with this plugin, opened again): the form is pre-filled from the new cover's title, description (only while shown, not "Description"; its section opens), contributors (only while shown, not "Name, Name"), product, external access and GitHub link. <!-- EXPERIMENTAL: prefill-from-old-cover -->
+- [ ] An old cover title typed in lowercase but shown in Title Case (text case set on the layer, e.g. "maintenance page"): the form gets it as shown, "Maintenance Page" (also UPPER and lower case). <!-- EXPERIMENTAL: prefill-from-old-cover -->
+- [ ] An old thumbnail with status "Paused" (e.g. AMS - Playground): after Create, the new thumbnail shows its status, set to On-Hold, and the done page's Project info says so. A new thumbnail that already shows a status keeps it; other old statuses change nothing. <!-- EXPERIMENTAL: prefill-from-old-cover -->
+- [ ] Old product notations on an old cover: "Website" ticks bookingexperts.com, "Planbord" ticks PMS, "App Store" ticks BEX App Store. <!-- EXPERIMENTAL: prefill-from-old-cover -->
+- [ ] Product list has BEX App Store and bookingexperts.com (after Butler); ticking one alone sets the thumbnail's product pill to it.
 - [ ] File name fallbacks (also without any cover), only for fields the cover leaves empty: a file named "#12345 …" pre-fills the GitHub link "https://github.com/bookingexperts/monorepo/issues/12345"; a file named "PMS - Virtual Credit Cards" (or "Guest Portal: …") ticks that product, but "PMSX …" doesn't. A product from the cover wins. <!-- EXPERIMENTAL: prefill-from-old-cover -->
 - [ ] Old cover with additional links (e.g. "FigJam" + "Link"): after Create, the new cover's Additional Link Container gets them in place of its placeholder, as the fitting variant ("FigJam" → Figma, otherwise None), with the old texts and URL; the done page shows "Additional links: added FigJam" under "Project info". Running "Fill project info" again adds nothing twice. <!-- EXPERIMENTAL: prefill-from-old-cover -->
 - [ ] No content is lost anywhere.
@@ -85,6 +89,11 @@ Run through this before publishing, and after bigger changes. Use copies of real
 - [ ] Version link: shows its tooltip quickly, turns the brand color on hover, and opens GitHub.
 - [ ] The back button on the done page returns to the form with the values kept.
 - [ ] Looks right in both light and dark theme.
+- [ ] Loading overlay: during a Create that takes a moment, the whole window is covered (form background, see-through, blurred) with a spinner and the phase: "Saving a backup", "Creating new structure" (FigJam: "Inserting the thumbnail"), and in old files "Checking existing pages" and "Cleaning up leftovers". Quick operations don't flash it. Light and dark theme.
+- [ ] While reading an old cover (a file with an old thumbnail, on open): "Reading old thumbnail"; clicking the overlay hides it and the form can be used. <!-- EXPERIMENTAL: prefill-from-old-cover -->
+- [ ] Clicking the overlay during Create asks "Stop the operation?". Continue: it goes on. Stop: "Stopping…", then the form is back with "Create stopped. Its changes were undone." and the file as it was.
+- [ ] After 30 seconds the question appears by itself (Continue asks again 30 seconds later).
+- [ ] A step that doesn't stop within 5 seconds of Stop (e.g. Clean up box, Fill project info): the plugin closes with "Stopped. Changes made so far stay…".
 
 ## Before publishing
 

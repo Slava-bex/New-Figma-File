@@ -10,7 +10,7 @@
 // link. A link whose URL the new cover already has is skipped.
 
 import { setLink, setText } from '../../create/helpers';
-import { GITHUB_LINK as PROJECT_LINK, withLibraryTimeout } from '../../library';
+import { forgetComponentOf, GITHUB_LINK as PROJECT_LINK, withLibraryTimeout } from '../../library';
 import { nameContains } from '../../name-matching';
 import { ADDITIONAL_LINKS_SLOT, PROJECT_INFO } from './components';
 import { loadFontsOf } from './fonts';
@@ -60,6 +60,7 @@ export async function fillAdditionalLinks(projectInfo: InstanceNode, old: readon
         await loadFontsOf(component);
         if (placeholder) {
           placeholder.swapComponent(component);
+          forgetComponentOf(placeholder);
           node = placeholder;
         } else {
           node = component.createInstance();

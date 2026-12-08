@@ -6,6 +6,8 @@
 //   old cover (old-cover-detection.ts), with DEBUG_PREFILL.
 // - Pre-filling the form with the old cover's title, contributors, product and GitHub
 //   issue link (old-cover-values.ts), also for old files Create hasn't cleaned up yet.
+// - After Create, an old status the new thumbnail has too ("Paused" → On-Hold) is set
+//   on the new thumbnail, and shown (old-status.ts).
 //
 // Per team, the people come from an old Project Info if there is one (it wins), or
 // else from an old thumbnail's contributors text (see sources.ts, match-people.ts).
@@ -19,7 +21,7 @@
 // block from its "(start)" to its "(end)" marker line, and each other marked line. Then
 // run `npm run build`. (src/thumbnail-page.ts stays: Create uses it.)
 
-import { findInstances, THUMBNAIL, withLibraryTimeout } from '../../library';
+import { findInstances, forgetComponentOf, THUMBNAIL, withComponentCache, withLibraryTimeout } from '../../library';
 import { isOldThumbnailSection, thumbnailPages } from '../../thumbnail-page';
 import { employeeName, isPlaceholder, PROJECT_INFO, TEAMS, type Team } from './components';
 import { matchPerson, samePerson, splitNames, type Person } from './match-people';
@@ -30,6 +32,7 @@ import { contributorsTexts, oldCover, oldTeamMembers, type OldMember } from './s
 
 export { watchOldCover } from './old-cover-detection';
 export { readOldCoverValues } from './old-cover-values';
+export { fillStatusFromOldCover } from './old-status';
 
 /** Someone a team's Colleagues slot offers (its preferred values). */
 interface Offered extends Person {
@@ -50,13 +53,16 @@ interface Addition extends Person {
   oldInstance?: InstanceNode;
 }
 
+/** fillProjectInfo, remembering instances' components meanwhile (see withComponentCache). */
+export const fillProjectInfo: typeof fillInfo = (...args) => withComponentCache(() => fillInfo(...args));
+
 /**
  * Fills the new cover's Project Info from the old cover: its Project Team, then its
  * additional links (additional-links.ts). Returns what happened, one line each.
  * `auto`: run by itself after Create, so it stays quiet (no lines) when there's nothing
  * to do: no thumbnail page or Project Info (e.g. the Blank template), or nothing found.
  */
-export async function fillProjectInfo({ auto = false } = {}): Promise<string[]> {
+async function fillInfo({ auto = false } = {}): Promise<string[]> {
   // The thumbnail page with the old cover, or else the first thumbnail page.
   const page = (await thumbnailPageWithOldCover()) ?? thumbnailPages()[0];
   if (!page) return auto ? [] : ["Couldn't find the thumbnail page (a page named 'Thumbnail' or 'Cover')"];
@@ -213,6 +219,7 @@ async function addToTeam(target: TargetTeam, additions: Addition[], problems: st
         await loadFontsOf(addition.component);
         if (placeholder) {
           placeholder.swapComponent(addition.component);
+          forgetComponentOf(placeholder);
           placeholder = null;
         } else {
           slot.appendChild(addition.component.createInstance());

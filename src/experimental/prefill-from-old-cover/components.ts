@@ -19,6 +19,24 @@ export const OLD_FILE_TYPE_BADGE: LibraryComponent = {
   key: '3171b74b946039ec6d3ea4f4bc2dcc135addcf67',
 };
 
+/** Older thumbnails' status badge: its "State" variant is the status, e.g. "Paused" (component set). */
+export const OLD_STATUS_BADGE: LibraryComponent = {
+  label: '_Base Thumbnail Status',
+  key: 'eb12125ca214124663c0754aef2aff307dbe474b',
+};
+
+/** The current thumbnail's status badge, shown by the thumbnail's "Show Status" (component set). */
+export const STATUS_BADGE = {
+  label: '_Figma Thumbnail / Status Badge',
+  key: 'bebc1e2f40e211060f55e15e9b07ecfe857a9da3',
+  properties: {
+    fileStatus: 'File Status', // variant: Draft, Experimental, Archived, Deprecated, Outdated, On-Hold, …
+  },
+} as const satisfies LibraryComponent;
+
+/** The thumbnail's "Show Status" property, by id (see src/library.ts). */
+export const SHOW_STATUS = '76:16';
+
 /**
  * A team in the Project Team: a "Team / …" component with a Colleagues slot holding
  * employee instances ("PM / Tom Groeneveld"), or the team's placeholder. The slot's

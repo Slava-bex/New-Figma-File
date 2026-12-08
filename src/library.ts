@@ -153,11 +153,42 @@ export async function variantValue(instance: InstanceNode, property: string): Pr
 
 // ---- Finding instances ----
 
+// Looking up an instance's component means a wait for Figma per instance, and an
+// operation looks through the same layers several times (e.g. pre-fill: once per value).
+// So while an operation runs (withComponentCache), each instance's component key is
+// remembered by layer id. Changing an instance's variant keeps its key (the component
+// set's), so that's safe; code that swaps an instance to another component tells the
+// cache (forgetComponentOf). Outside an operation, nothing is remembered.
+let cacheUsers = 0;
+const componentKeys = new Map<string, string | null>();
+
+/** Runs `operation` with the component key cache (see above); emptied once no operation uses it. */
+export async function withComponentCache<T>(operation: () => Promise<T>): Promise<T> {
+  cacheUsers++;
+  try {
+    return await operation();
+  } finally {
+    if (--cacheUsers === 0) componentKeys.clear();
+  }
+}
+
+/** `instance` was swapped to another component: look its key (and its nested instances') up again next time. */
+export function forgetComponentOf(instance: InstanceNode) {
+  // Nested layers' ids start with "I<the instance's id>;" ("I5:1705;5025:585").
+  const nested = `${instance.id.startsWith('I') ? instance.id : `I${instance.id}`};`;
+  for (const id of componentKeys.keys()) if (id === instance.id || id.startsWith(nested)) componentKeys.delete(id);
+}
+
 /** The key that identifies an instance's component: its component set's key if it has one. */
 async function componentKeyOf(instance: InstanceNode): Promise<string | null> {
+  if (cacheUsers > 0) {
+    const known = componentKeys.get(instance.id);
+    if (known !== undefined) return known;
+  }
   const main = await instance.getMainComponentAsync();
-  if (!main) return null;
-  return main.parent?.type === 'COMPONENT_SET' ? main.parent.key : main.key;
+  const key = !main ? null : main.parent?.type === 'COMPONENT_SET' ? main.parent.key : main.key;
+  if (cacheUsers > 0) componentKeys.set(instance.id, key);
+  return key;
 }
 
 export async function isInstanceOf(node: SceneNode, component: LibraryComponent): Promise<boolean> {
