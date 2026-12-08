@@ -14,7 +14,7 @@
 // Nothing is created: missing template pages and dividers stay missing, "Page 1" isn't
 // taken over, and no content, cover or background changes. It stays on the current page.
 
-import { BACKUP_TITLES, saveBackupVersion } from '../backup';
+import { saveBackupVersion } from '../backup';
 import { nameFor, usesNamePlaceholder } from '../placeholders';
 import { findLeftovers, findPromotion, hasLeftoverPages, ownMainPageCandidates } from '../temporary/old-file-leftovers'; // TEMPORARY: old-file-leftovers
 import { fileGroups, indentOf, isDividerName, templateParents, usableTemplate, isFigmaDivider, type DividerCheck, type TemplateDef } from '../templates';
@@ -90,7 +90,7 @@ export async function cleanUpFile(data: NewFileData): Promise<{ lines: string[];
   const template = usableTemplate(data.fileType);
   const dashPages = await dashNamedPages(figma.root.children);
   let plan = await planCleanUp(template, data, (page) => page.isPageDivider || dashPages.includes(page));
-  await saveBackupVersion(BACKUP_TITLES.cleanUp);
+  await saveBackupVersion('cleanUp');
 
   // First the new dividers, then the rest, planned again with them in place.
   const lines = await replaceWithDividers(dashPages);

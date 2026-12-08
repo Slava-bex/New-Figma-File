@@ -28,8 +28,10 @@ import {
   moveToRightCenter,
   rememberFigmaWindow,
   rememberLaunchPosition,
+  rightCenterCover,
   centerPosition,
   WIDTH,
+  WINDOW_SHOW_FALLBACK,
 } from './src/window-position';
 import { debugLog, enableDebugLog } from './src/debug-log';
 import { progress, progressDone, requestStop, startOperation, StoppedError } from './src/progress';
@@ -158,10 +160,21 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
     width: WIDTH,
     height: INITIAL_HEIGHT,
     position: centerPosition(), // later right-center (see src/window-position.ts)
+    // Hidden until the UI has drawn its first content and sent its height, so the
+    // window appears once, at its size, instead of changing size right after opening.
+    visible: false,
   });
   debugWindowPosition(DEBUG_WINDOW_POSITION);
   enableDebugLog(DEBUG_TO_CONSOLE);
-  rememberLaunchPosition();
+  let windowShown = false;
+  const showWindow = () => {
+    if (windowShown) return;
+    windowShown = true;
+    figma.ui.show();
+    rememberLaunchPosition();
+  };
+  // In case the UI never sends a height: the window shows anyway.
+  setTimeout(showWindow, WINDOW_SHOW_FALLBACK);
 
   // Per template, the form fields it can't fill (see src/availability.ts).
   let unavailable: Record<FileType, FormField[]> = {};
@@ -300,6 +313,7 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
     if (msg.type === 'resize') {
       const height = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.ceil(msg.height)));
       figma.ui.resize(WIDTH, height);
+      showWindow(); // the first height: the window appears
       return;
     }
 
@@ -327,6 +341,8 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
         if (cleanUpAfterCreate) progress('Checking existing pages'); // TEMPORARY: clean-up-button
         const result = await createFile(data, {
           onZoomed: () => void moveToRightCenter(),
+          // The zoom keeps the result clear of where the window then goes (nothing if it stays put).
+          keepClearRight: rightCenterCover(),
           onProgress: (phase) => progress(phase),
           // An old Ready for Dev or Playground subpage becomes the main design page first, so // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
           // Create doesn't make a new one (its parent is then removed by the Clean up after Create). // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers

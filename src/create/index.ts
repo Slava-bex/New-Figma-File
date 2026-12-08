@@ -61,6 +61,8 @@ async function buildFile(
   data: NewFileData,
   /**
    * `onZoomed`: called once the run has zoomed to the result (the thumbnail).
+   * `keepClearRight`: how much of the canvas's right side (interface pixels) the zoom
+   * keeps the result clear of, e.g. where the plugin window goes afterwards.
    * `renameFirst`: a page to rename before the template's pages are matched (e.g. to the
    * main design page, so it's used instead of a new one), with its report line. With
    * `asMainPage`, it's the main design page under its own name, when the file has no
@@ -74,11 +76,13 @@ async function buildFile(
    */
   {
     onZoomed,
+    keepClearRight = 0,
     onProgress,
     renameFirst,
     skipMainPage,
   }: {
     onZoomed?: () => void;
+    keepClearRight?: number;
     onProgress?: (phase: string) => void;
     renameFirst?: { page: PageNode; newName: string; line: string; asMainPage?: boolean };
     skipMainPage?: { reason: string };
@@ -99,7 +103,7 @@ async function buildFile(
 
   // A version to go back to, saved before anything changes (only for files with content).
   onProgress?.('Saving a backup');
-  const backup = await saveBackupVersion();
+  const backup = await saveBackupVersion(editor === 'figjam' ? 'insertThumbnail' : 'create');
   const buildingPhase = editor === 'figjam' ? 'Inserting the thumbnail' : 'Creating new structure';
 
   const names: Names = (text) => nameFor(text, template, data);
@@ -287,7 +291,7 @@ async function buildFile(
     if (ctx.thumbnail && editor === 'figma') await setFileThumbnail(ctx.thumbnail);
   } finally {
     try {
-      await showResult(ctx, entries.map((e) => e.page), mainPage, startPage, onZoomed);
+      await showResult(ctx, entries.map((e) => e.page), mainPage, startPage, onZoomed, keepClearRight);
     } catch (error) {
       console.warn("Couldn't show the result", error);
     }
@@ -344,6 +348,7 @@ async function showResult(
   mainPage: PageNode | null,
   startPage: PageNode,
   onZoomed?: () => void,
+  keepClearRight = 0,
 ) {
   const usable = (page: PageNode | null | undefined): page is PageNode => !!page && !page.removed && !page.isPageDivider;
 
@@ -364,22 +369,50 @@ async function showResult(
   if (figma.currentPage !== page) await figma.setCurrentPageAsync(page);
   // Everything on the page, e.g. the new cover and an "OLD Thumbnail" section next to it.
   if (page.children.length) {
-    zoomToFit(page.children);
+    zoomToFit(page.children, keepClearRight);
     onZoomed?.();
   }
 }
 
-/** Share of the viewport the content may take, leaving space around it on every side. */
-const FIT = 0.8;
+/** Share of the (free) viewport the content may take, leaving space around it on every side. */
+const FIT = 0.9;
+/** The free part of the viewport is never narrower than this share of it (e.g. in a small Figma window). */
+const MIN_FREE = 0.4;
 
-/** Zooms so `nodes` fit entirely, both ways, centered with space around them. */
-function zoomToFit(nodes: readonly SceneNode[]) {
-  // Fits them exactly (whichever dimension is tighter) and centers them…
+/**
+ * Zooms so `nodes` fit entirely, both ways, centered with space around them, in the
+ * part of the viewport left of `keepClearRight` (interface pixels at the right edge).
+ */
+function zoomToFit(nodes: readonly SceneNode[], keepClearRight = 0) {
+  // Fits them exactly (whichever dimension is tighter) and centers them: the fallback,
+  // and Figma's own fit when they have no bounds.
   figma.viewport.scrollAndZoomIntoView(nodes);
-  const center = figma.viewport.center;
-  // …then zooms out a little around the same center.
-  figma.viewport.zoom *= FIT;
-  figma.viewport.center = center;
+  const box = boundsOf(nodes);
+  if (!box || box.width <= 0 || box.height <= 0) return;
+  const { bounds, zoom } = figma.viewport;
+  // The viewport in interface pixels (the same at any zoom), and the free part of its width.
+  const viewWidth = bounds.width * zoom;
+  const viewHeight = bounds.height * zoom;
+  const freeWidth = Math.max(viewWidth * MIN_FREE, viewWidth - keepClearRight);
+  // Fits them in the free part, with space around them…
+  const newZoom = FIT * Math.min(freeWidth / box.width, viewHeight / box.height);
+  figma.viewport.zoom = newZoom;
+  // …in its middle: the viewport's center sits right of theirs by half the covered strip.
+  figma.viewport.center = {
+    x: box.x + box.width / 2 + (viewWidth - freeWidth) / 2 / newZoom,
+    y: box.y + box.height / 2,
+  };
+}
+
+/** The canvas area `nodes` take together, or null if none has bounds. */
+function boundsOf(nodes: readonly SceneNode[]): Rect | null {
+  const boxes = nodes.flatMap((node) => ('absoluteBoundingBox' in node && node.absoluteBoundingBox ? [node.absoluteBoundingBox] : []));
+  if (boxes.length === 0) return null;
+  const left = Math.min(...boxes.map((b) => b.x));
+  const top = Math.min(...boxes.map((b) => b.y));
+  const right = Math.max(...boxes.map((b) => b.x + b.width));
+  const bottom = Math.max(...boxes.map((b) => b.y + b.height));
+  return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 

@@ -155,7 +155,7 @@ async function targetTeam(projectInfo: InstanceNode, team: Team, report: string[
   }
   const offered = await offeredPeople(instance, team);
   if (offered.length === 0) {
-    report.push(`Couldn't match names to '${team.heading}': its Colleagues slot has no preferred people set in the library`);
+    report.push(`Couldn't match names to '${team.heading}': its Colleagues slot has no preferred people set in the library ⚠️`);
   }
   return { team, slot, offered };
 }

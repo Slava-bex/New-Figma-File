@@ -71,6 +71,7 @@ Run through this before publishing, and after bigger changes. Use copies of real
 - [ ] Product: collapsed by default ("Product", Optional). Left closed or with nothing ticked, the thumbnail has no product pill. With products ticked (also after collapsing again), the pill shows them, also when inserting again on a thumbnail whose pill was hidden.
 - [ ] Done page shows the "Set as thumbnail" reminder, animated once, and "Suggested file name".
 - [ ] Board that already has its own pages: no extra title page, and no message about it.
+- [ ] Board with content: Version history has "Before inserting thumbnail" (not "Before file structure change"), its description saying the plugin inserted the thumbnail.
 
 ## 5. Problems and environment
 
@@ -83,15 +84,19 @@ Run through this before publishing, and after bigger changes. Use copies of real
 ## 6. Interface
 
 - [ ] A long form keeps the Create button at the bottom, fading the content above it until you scroll to the end.
+- [ ] When the scrollbar appears (e.g. opening a long form), nothing shifts sideways; the left and right padding look the same.
+- [ ] On launch the window appears once, already at its size (no flash of another size), in Figma and FigJam.
 - [ ] The window opens in the middle of the canvas, both ways, centered for its maximum height (600 px).
 - [ ] When Create zooms to the thumbnail, the window glides (jumps, with Reduce motion on in the system settings) to 20 px from the right edge of the Figma window (over the right panel), centered vertically in it for its maximum height (600 px), and stays there as it grows. Also with the Figma window resized, with another Interface scale (e.g. 110%), on a Retina and a non-Retina screen, and in the browser.
-- [ ] Moved by hand before Create: the window stays where you put it.
+- [ ] Create's zoom keeps the result (new cover and "OLD Thumbnail" section) clear of the window at its right-center place: centered in the canvas left of it, with some space around, nothing under the window and no wide empty strip on the left. Also with panels hidden (⌘\) and in a small Figma window.
+- [ ] Moved by hand before Create: the window stays where you put it, and the zoom centers the result on the whole canvas.
 - [ ] Version link: shows its tooltip quickly, turns the brand color on hover, and opens GitHub.
 - [ ] The back button on the done page returns to the form with the values kept.
 - [ ] Looks right in both light and dark theme.
 - [ ] Loading overlay: during a Create that takes a moment, the whole window is covered (form background, see-through, blurred) with a spinner and the phase: "Saving a backup", "Creating new structure" (FigJam: "Inserting the thumbnail"), and in old files "Checking existing pages" and "Cleaning up leftovers". Quick operations don't flash it. Light and dark theme.
-- [ ] While reading an old cover (a file with an old thumbnail, on open): "Reading old thumbnail"; clicking the overlay hides it and the form can be used. <!-- EXPERIMENTAL: prefill-from-old-cover -->
+- [ ] While reading an old cover (a file with an old thumbnail, on open): never over the File type list; opening the form while it still reads covers it right away with "Reading old thumbnail" (the form slides in underneath, no delay or fade-in), and clicking the overlay hides it so the form can be used. Going back to the File type list hides it. <!-- EXPERIMENTAL: prefill-from-old-cover -->
 - [ ] Clicking the overlay during Create asks "Stop the operation?". Continue: it goes on. Stop: "Stopping…", then the form is back with "Create stopped. Its changes were undone." and the file as it was.
+- [ ] A new phase text replaces the old one with a short slide up: the old one fades out, the new one slides into place (not with Reduce motion on).
 - [ ] After 30 seconds the question appears by itself (Continue asks again 30 seconds later).
 - [ ] A step that doesn't stop within 5 seconds of Stop (e.g. Clean up box, Fill project info): the plugin closes with "Stopped. Changes made so far stay…".
 

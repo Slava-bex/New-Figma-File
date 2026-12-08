@@ -66,13 +66,13 @@ export function matchPerson<T extends Person>(written: string, people: readonly 
   if (preferred) {
     const person = people.find((p) => samePerson(p.fullName, preferred[1]));
     if (person) return { person };
-    return { problem: `Couldn't match '${written}': ${preferred[1]} (preferred names) isn't in any team's list` };
+    return { problem: `Couldn't match '${written}': ${preferred[1]} (preferred names) isn't in any team's list ⚠️` };
   }
 
   // 3. The first name plus the start or initials of the last name.
   if (fitting.length === 1) return { person: fitting[0] };
-  if (fitting.length > 1) return { problem: `Couldn't match '${written}': ${fitting.map((p) => p.fullName).join(', ')}` };
-  return { problem: `Couldn't match '${written}'` };
+  if (fitting.length > 1) return { problem: `Couldn't match '${written}': ${fitting.map((p) => p.fullName).join(', ')} ⚠️` };
+  return { problem: `Couldn't match '${written}' ⚠️` };
 }
 
 /** The names in a contributors text: "Tom, Mustafa & StefanH" → ["Tom", "Mustafa", "StefanH"]. */

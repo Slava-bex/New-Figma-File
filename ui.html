@@ -19,6 +19,9 @@
       flex-direction: column;
       gap: var(--spacer-4);
       padding: var(--spacer-3) var(--spacer-4) var(--spacer-4);
+      /* The window's scrollbar space (see --page-scrollbar) is part of the right padding. */
+      --step-padding-right: calc(var(--spacer-4) - var(--page-scrollbar, 0px));
+      padding-right: var(--step-padding-right);
     }
     /* fig-stack/fig-button set their own display, which would override [hidden]. */
     [hidden] { display: none !important; }
@@ -273,6 +276,16 @@
        the script adds .scrollable in that case (see "Window height"). */
     html { overflow: hidden; }
     html.scrollable { overflow-y: auto; }
+    /* The window's scrollbar never changes the content's width: its space is always kept
+       (scrollbar-gutter), and it's figui3's thin scrollbar (::-webkit-scrollbar, var(--spacer-1)
+       wide; "auto" lets that apply instead of the system's), so the steps' right padding can
+       give that space back exactly (see .step). */
+    :root {
+      --page-scrollbar: var(--spacer-1);
+      scrollbar-gutter: stable;
+      scrollbar-width: auto;
+      scrollbar-color: auto;
+    }
 
     /* The form's Create button: where it belongs when the form fits; stuck to the
        bottom of the window when the form is taller, with the content above fading
@@ -282,8 +295,8 @@
       position: sticky;
       bottom: 0;
       z-index: 1;
-      margin: 0 calc(-1 * var(--spacer-4)) calc(-1 * var(--spacer-4));
-      padding: 0 var(--spacer-4) var(--spacer-4);
+      margin: 0 calc(-1 * var(--step-padding-right)) calc(-1 * var(--spacer-4)) calc(-1 * var(--spacer-4));
+      padding: 0 var(--step-padding-right) var(--spacer-4) var(--spacer-4);
       background: var(--figma-color-bg);
     }
     .sticky-actions::before {
@@ -421,6 +434,8 @@
       opacity: 1;
       transition: opacity var(--motion-page) ease-out;
     }
+    /* Shown at once (opening the form while busy, see renderBusy). */
+    #busy.instant { transition: none; }
     #busy p {
       margin: 0;
       color: var(--figma-color-text);
@@ -454,7 +469,7 @@
 
     /* Debug panel (DEBUG in code.ts) */
     #debug {
-      margin: 0 var(--spacer-4) var(--spacer-4);
+      margin: 0 calc(var(--spacer-4) - var(--page-scrollbar, 0px)) var(--spacer-4) var(--spacer-4);
       padding: var(--spacer-2);
       border: 1px dashed var(--figma-color-border);
       border-radius: var(--radius-medium, 6px);
@@ -889,6 +904,7 @@
       document.body.dataset.nav = 'forward';
       stepType.hidden = true;
       stepDetails.hidden = false;
+      renderBusy({ instant: true }); // a pre-fill still reading covers the form right away
       updateDebug();
       $('#name').focus();
     }
@@ -900,6 +916,7 @@
       document.body.dataset.nav = 'back';
       stepDetails.hidden = true;
       stepType.hidden = false;
+      renderBusy(); // hides the overlay over the File type list
       placeProjectInfo('type'); // EXPERIMENTAL: prefill-from-old-cover
       updateDebug();
       stepType.querySelector(`[data-type="${previous}"]`)?.focus();
@@ -1192,8 +1209,15 @@
     }
     window.addEventListener('scroll', updateScrollEnd, { passive: true });
 
+    // The window opens hidden and appears with the first height sent (see code.ts), so
+    // nothing is sent before the init message's content is drawn, nor while the hidden
+    // window has no layout yet (height 0).
+    let contentReady = false;
+
     function fitWindow() {
+      if (!contentReady) return;
       const content = Math.ceil(app.getBoundingClientRect().height);
+      if (content === 0 && windowHeight === null) return;
       const target = Math.min(WINDOW.max, Math.max(WINDOW.min, content));
       const settle = () => {
         root.classList.toggle('scrollable', content > target);
@@ -1310,22 +1334,60 @@
       }
       renderBusy();
     }
-    function renderBusy() {
+    // Never over the File type list: there it waits, and shows once the form opens (if still
+    // busy). `instant`: shows at once, without fading in (opening the form while busy: the
+    // form slides in under it, instead of the overlay arriving afterwards).
+    function renderBusy({ instant = false } = {}) {
       const phase = busyPhases.main ?? (prefillOverlayDismissed ? null : busyPhases.prefill);
-      if (!phase) {
+      if (!phase || !stepType.hidden) {
         clearTimeout(busyShowTimer);
         busyShowTimer = 0;
         busyOverlay.classList.remove('shown');
         app.inert = false;
         return;
       }
-      $('#busy-phase').textContent = stopping ? 'Stopping…' : phase;
-      if (busyOverlay.classList.contains('shown') || busyShowTimer) return;
-      busyShowTimer = setTimeout(() => {
+      setBusyText(stopping ? 'Stopping…' : phase);
+      if (busyOverlay.classList.contains('shown')) return;
+      const show = () => {
+        clearTimeout(busyShowTimer);
         busyShowTimer = 0;
         busyOverlay.classList.add('shown');
         app.inert = true; // no typing or clicking in the form underneath
-      }, BUSY_SHOW_DELAY);
+      };
+      if (instant) {
+        busyOverlay.classList.add('instant');
+        show();
+        requestAnimationFrame(() => requestAnimationFrame(() => busyOverlay.classList.remove('instant')));
+      } else if (!busyShowTimer) {
+        busyShowTimer = setTimeout(show, BUSY_SHOW_DELAY);
+      }
+    }
+    // The phase text. While the overlay shows, the old text slides up and fades out, then
+    // the new one slides up into place (not with Reduce motion). Before the overlay
+    // appears, and on its first text, it just changes (the overlay fades in with it).
+    let busyText = '';
+    function setBusyText(text) {
+      if (text === busyText) return;
+      busyText = text;
+      const label = $('#busy-phase');
+      for (const animation of label.getAnimations()) animation.cancel();
+      if (!busyOverlay.classList.contains('shown') || !label.textContent || reduceMotion.matches) {
+        label.textContent = text;
+        return;
+      }
+      const easing = 'cubic-bezier(0.2, 0, 0, 1)'; // --motion-ease
+      const out = label.animate(
+        [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-6px)' }],
+        { duration: 200, easing: 'ease-in', fill: 'forwards' },
+      );
+      out.onfinish = () => {
+        label.textContent = busyText;
+        out.cancel();
+        label.animate(
+          [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
+          { duration: 800, easing },
+        );
+      };
     }
     function restartTooLongTimer() {
       clearTimeout(busyTooLongTimer);
@@ -1850,6 +1912,9 @@
       }
       const contributors = $('#contributors');
       if (msg.contributors && !contributors.value) contributors.value = msg.contributors;
+      // The first content is drawn: size the window to it (it then appears).
+      contentReady = true;
+      fitWindow();
     });
     // outerWidth/outerHeight: the Figma window's size (the top-level window's, even from
     // this iframe), which the plugin places its window against.

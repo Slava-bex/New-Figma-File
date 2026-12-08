@@ -4,7 +4,8 @@
 // - right-center, once Create zooms to the thumbnail (moveToRightCenter), unless the
 //   user moved the window since launch: RIGHT_OFFSET from the right edge of the Figma
 //   window, centered vertically in it as if it were MAX_HEIGHT tall (so it stays put as
-//   it grows), never above its top. The window glides there (see animateTo).
+//   it grows), never above its top. The window glides there (see animateTo). Create's
+//   zoom keeps the result clear of it (rightCenterCover).
 //
 // Figma only places plugin windows in canvas coordinates, and only tells a plugin where
 // the canvas is, not the Figma window. So the UI reports the Figma window's size
@@ -17,6 +18,8 @@ export const WIDTH = Math.round(360 * UI_SCALE);
 export const MIN_HEIGHT = 120;
 export const MAX_HEIGHT = 600;
 export const INITIAL_HEIGHT = 260;
+/** The window opens hidden and shows with the UI's first height; at the latest after this many ms (then at INITIAL_HEIGHT). */
+export const WINDOW_SHOW_FALLBACK = 1000;
 
 /** Right-center: the window's distance from the right edge of the Figma window, in Figma's interface pixels. */
 const RIGHT_OFFSET = 20;
@@ -86,6 +89,33 @@ const MOVE_TRIES = 3;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** Whether the user moved the window since the plugin last placed it (then it stays where it is). */
+function movedByUser(): boolean {
+  const now = figma.ui.getPosition().windowSpace;
+  return !placedAt || Math.abs(now.x - placedAt.x) > 1 || Math.abs(now.y - placedAt.y) > 1;
+}
+
+/**
+ * How much of the canvas's right side the window will cover once at right-center, in
+ * Figma's interface pixels, so Create's zoom can keep the result clear of it. 0 when it
+ * won't move there (moved by the user, Figma window size unknown). The window partly sits
+ * over the right panel; the plugin only knows the panels' total width (the Figma window
+ * minus the canvas), so the right panel is taken as half of it, as in Figma's default layout.
+ */
+export function rightCenterCover(): number {
+  try {
+    if (movedByUser()) return 0;
+    const width = (figmaWindow?.width ?? 0) / interfaceScale(figmaWindow?.pixelRatio);
+    const { bounds, zoom } = figma.viewport;
+    const canvas = bounds.width * zoom;
+    if (width <= WIDTH || canvas <= 0) return 0;
+    const rightPanel = Math.max(0, width - canvas) / 2;
+    return Math.max(0, WIDTH + RIGHT_OFFSET - rightPanel);
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * Moves the window to right-center (see the top of this file), unless the user moved it
  * since the plugin last placed it, or the Figma window's size isn't known. Never throws.
@@ -95,10 +125,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  */
 export async function moveToRightCenter() {
   try {
-    const now = figma.ui.getPosition().windowSpace;
-    if (!placedAt || Math.abs(now.x - placedAt.x) > 1 || Math.abs(now.y - placedAt.y) > 1) {
-      return log('right-center skipped: moved by the user', { placedAt });
-    }
+    if (movedByUser()) return log('right-center skipped: moved by the user', { placedAt });
     const scale = interfaceScale(figmaWindow?.pixelRatio);
     const width = (figmaWindow?.width ?? 0) / scale;
     const height = (figmaWindow?.height ?? 0) / scale;

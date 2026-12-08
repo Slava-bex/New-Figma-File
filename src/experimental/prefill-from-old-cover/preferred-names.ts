@@ -11,4 +11,6 @@ export const PREFERRED_NAMES: Readonly<Record<string, string>> = {
   'Tom': 'Tom Groeneveld',
   'Musti': 'Mustafa Kurt',
   'StefanH': 'Stefan Henzen',
+  'Henzen': 'Stefan Henzen',
+  'Kroes': 'Stefan Kroes'
 };
