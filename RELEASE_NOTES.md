@@ -4,7 +4,7 @@ What's new for the plugin's users, as shown on the plugin's Figma page. Newest f
 
 ## 5.4.0
 
-- Optional Product and Short description can be collapsed on every template.
+- Minor UI improvements.
 
 ## 5.3.0
 
