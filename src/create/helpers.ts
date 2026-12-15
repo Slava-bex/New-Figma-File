@@ -14,6 +14,8 @@ export class CreateContext {
   thumbnail: FrameNode | null = null;
   /** Library components that couldn't be loaded: skipped instead of stopping the run. */
   readonly failedComponents: Error[] = [];
+  /** Existing pages whose background changed, and ones left as they were for having their own content (see setBackground). */
+  readonly backgrounds = { set: 0, skipped: 0 };
 
   /** Registers a node this run created; it's removed on rollback. */
   track<T extends PageNode | SceneNode>(node: T): T {

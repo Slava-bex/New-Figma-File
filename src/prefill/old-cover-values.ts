@@ -1,4 +1,4 @@
-// Values from the file's old cover to pre-fill the form with (experimental, see
+// Values from the file's old cover to pre-fill the form with (see
 // index.ts): its title, description, contributors, product(s), external access and
 // GitHub issue link (description and external access only from a current thumbnail). The old cover is
 // what's in the "OLD Thumbnail" sections on the thumbnail page, or before Create has
@@ -11,14 +11,15 @@
 // pre-filling never shows a validation message. A value that can't be read is left
 // out without a warning; only the developer console says why.
 
-import { findInstances, GITHUB_LINK, PRODUCT, THUMBNAIL, variantValue, withComponentCache } from '../../library';
-import { nameForMatching } from '../../name-matching';
-import { cleanGithubIssueUrl, cleanText, LIMITS } from '../../sanitize';
-import { isOldThumbnailSection, thumbnailPages } from '../../thumbnail-page';
-import { OLD_FILE_TYPE_BADGE, PROJECT_INFO } from './components';
-import { splitNames } from './match-people';
+import { findInstances, GITHUB_LINK, PRODUCT, THUMBNAIL, variantValue, withComponentCache } from '../library';
+import { nameForMatching } from '../name-matching';
+import { cleanGithubIssueUrl, cleanText, LIMITS } from '../sanitize';
+import { isOldThumbnailSection, thumbnailPages } from '../thumbnail-page';
+import { OLD_FILE_TYPE_BADGE, PROJECT_INFO, TEAMS } from './components';
+import { samePerson, splitNames } from './match-people';
+import { isOwnName } from '../contributor-memory';
 import { thumbnailPageWithOldCover } from './old-cover-detection';
-import { contributorsTexts, findByKeyOrName, isVisibleWithin } from './sources';
+import { contributorsTexts, findByKeyOrName, isVisibleWithin, oldTeamMembers } from './sources';
 
 export interface OldCoverValues {
   /** For the form's title field, whatever the template calls it (Project name, Feature name…). */
@@ -32,6 +33,8 @@ export interface OldCoverValues {
   githubIssueUrl?: string;
   /** The thumbnail's "Accessible Externally" switch. */
   externalAccess?: boolean;
+  /** Whether the logged-in user is in the project team (see userOnTeam): "Add me to the project team" then starts on. */
+  onTeam?: boolean;
   /** The file's name, also without an old cover: the UI's fallback for the GitHub link ("#12345 …") and product ("PMS - …"). */
   fileName?: string;
   /** Only with `trace`: where the product came from, one short line per candidate (for the debug box). */
@@ -72,6 +75,7 @@ async function readValues(trace = false): Promise<OldCoverValues> {
   productTrace = null;
   await read('githubIssueUrl', () => oldGithubIssueUrl(old));
   await read('externalAccess', () => oldExternalAccess(old));
+  await read('onTeam', async () => ((await userOnTeam()) ? true : undefined));
   return values;
 }
 
@@ -311,4 +315,22 @@ function booleanProperty(instance: InstanceNode, id: string): boolean | undefine
 function hyperlinkOf(text: TextNode): string | null {
   const link = text.hyperlink === figma.mixed && text.characters.length > 0 ? text.getRangeHyperlink(0, 1) : text.hyperlink;
   return link && link !== figma.mixed && link.type === 'URL' ? link.value : null;
+}
+
+/**
+ * Whether the logged-in user is in the project team, anywhere on the thumbnail page (an
+ * old cover, and a cover an earlier Create placed): in a team of a Project Info (by full
+ * name), or in a contributors text (like the Contributors field, see isOwnName).
+ */
+async function userOnTeam(): Promise<boolean> {
+  const user = figma.currentUser?.name?.trim();
+  if (!user) return false;
+  const page = (await thumbnailPageWithOldCover()) ?? thumbnailPages()[0];
+  if (!page) return false;
+  await page.loadAsync();
+  const roots = [...page.children];
+  for (const team of TEAMS) {
+    if ((await oldTeamMembers(roots, team)).some((member) => samePerson(member.fullName, user))) return true;
+  }
+  return contributorsTexts(roots).flatMap(splitNames).some(isOwnName);
 }

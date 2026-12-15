@@ -16,7 +16,7 @@
 
 import { saveBackupVersion } from '../backup';
 import { nameFor, usesNamePlaceholder } from '../placeholders';
-import { findLeftovers, findPromotion, hasLeftoverPages, ownMainPageCandidates } from '../temporary/old-file-leftovers'; // TEMPORARY: old-file-leftovers
+import { findLeftovers, findPromotion, hasLeftoverPages, ownMainPageCandidates, userContentOn } from '../temporary/old-file-leftovers'; // TEMPORARY: old-file-leftovers
 import { fileGroups, indentOf, isDividerName, templateParents, usableTemplate, isFigmaDivider, type DividerCheck, type TemplateDef } from '../templates';
 import type { NewFileData } from '../types';
 import {
@@ -35,6 +35,7 @@ import {
   type PageGroup,
 } from './page-structure';
 import { debugLog } from '../debug-log'; // TEMPORARY: old-file-leftovers
+import { sidePagesLast, isWebsiteCleanup, websitePageCleanup, websitePromotion, websiteSkipMainPage } from '../temporary/website-cleanup'; // TEMPORARY: website-cleanup
 
 /** What the clean-up would do (see planCleanUp). */
 interface CleanUpPlan {
@@ -52,6 +53,7 @@ interface CleanUpPlan {
   topLevelBefore: PageNode[];
   /** Each top-level page's subpages, which move along with it. */
   groups: Map<PageNode, PageNode[]>;
+  addDividersBefore?: PageNode[]; // TEMPORARY: website-cleanup (a new divider goes right before each of these pages, see sidePagesLast)
 }
 
 /** Check: what Clean up would do for `data`'s template, in its report's words. Changes nothing. */
@@ -78,6 +80,7 @@ export async function checkCleanUp(data: NewFileData): Promise<string[]> {
     ...dividerLines(plan.extraDividers.length),
     ...plan.removals.map((group) => group.line),
     ...movedPages(plan.topLevelBefore, plan.order).map((page) => movedLine(name(page), plan.groups.get(page)?.length ?? 0)),
+    ...(plan.addDividersBefore ?? []).map((page) => dividerAddedLine(name(page))), // TEMPORARY: website-cleanup
   ];
 }
 
@@ -107,6 +110,17 @@ export async function cleanUpFile(data: NewFileData): Promise<{ lines: string[];
   lines.push(...dividerLines(dividers.removed.length), ...dividers.failed);
   const { removed, failed } = await removePageGroups(plan.removals);
   lines.push(...removed, ...failed);
+  // TEMPORARY: website-cleanup (start)
+  for (const before of plan.addDividersBefore ?? []) {
+    if (before.removed) continue;
+    try {
+      plan.order.splice(plan.order.indexOf(before), 0, figma.createPageDivider());
+      lines.push(dividerAddedLine(before.name));
+    } catch (error) {
+      lines.push(`Couldn't add a divider before '${before.name.trim()}': ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  // TEMPORARY: website-cleanup (end)
   const stuck = applyPageOrder(plan.order);
   lines.push(...stuck.map(stuckLine));
   const stayed = plan.topLevelBefore.filter((page) => !page.removed);
@@ -130,11 +144,12 @@ export async function promotionBeforeCreate(
   if (figma.editorType !== 'figma') return null;
   const template = usableTemplate(data.fileType);
   try {
-    const promotion = await findPromotion(template, mainPageName(template, data), figma.root.children, (page) => page.name);
+    const promotion = await promotionFor(template, data, figma.root.children, (page) => page.name);
     if (!promotion) return null;
     const { subpage, newName, renamed, parentName, line } = promotion;
     if (renamed) return { page: subpage, newName, line, asMainPage: false };
-    return { page: subpage, newName, line: `Made '${newName}' (subpage of '${parentName}') the main design page, keeping its name`, asMainPage: true };
+    const of = parentName ? ` (subpage of '${parentName}')` : '';
+    return { page: subpage, newName, line: `Made '${newName}'${of} the main design page, keeping its name`, asMainPage: true };
   } catch (error) {
     console.warn("Couldn't check for an old main design page", error);
     return null;
@@ -151,14 +166,31 @@ export async function ownMainPagesBeforeCreate(data: NewFileData): Promise<{ rea
   const template = usableTemplate(data.fileType);
   const mainPage = mainPageName(template, data);
   try {
+    if (isWebsiteCleanup(template.id)) return await websiteSkipMainPage(template, mainPage, figma.root.children); // TEMPORARY: website-cleanup
+    // One is enough: a single one that could be promoted already is (see promotionBeforeCreate).
     const own = await ownMainPageCandidates(template, mainPage, figma.root.children, (page) => page.name);
-    if (own.length < 2 || !mainPage) return null;
+    if (own.length === 0 || !mainPage) return null;
     debugLog(`Existing design pages:\n${own.map((page) => page.name.trim()).join('\n')}`);
     return { reason: `Skipped creating '${mainPage.trim()}': existing design pages found` };
   } catch (error) {
     console.warn("Couldn't check for the file's own design pages", error);
     return null;
   }
+}
+
+/**
+ * For Create's existing design pages check (see src/create/existing-design-pages.ts): whether `page`
+ * has content besides the old plugin's untouched placeholders (see userContentOn).
+ */
+export async function userContentBeforeCreate(page: PageNode): Promise<boolean> {
+  return !!(await userContentOn(page).catch(() => 'unchecked'));
+}
+
+/** The subpage to become the main design page for `data` (see findPromotion), or null. Changes nothing. */
+async function promotionFor(template: TemplateDef, data: NewFileData, pages: readonly PageNode[], nameOf: (page: PageNode) => string) {
+  const mainPage = mainPageName(template, data);
+  if (isWebsiteCleanup(template.id)) return websitePromotion(template, mainPage, pages, nameOf); // TEMPORARY: website-cleanup
+  return findPromotion(template, mainPage, pages, nameOf);
 }
 
 /** The template's main design page as named for `data`, or null without one, or when it needs the title and there's none. */
@@ -184,7 +216,7 @@ async function planCleanUp(template: TemplateDef, data: NewFileData, isDivider: 
   // An old "Ready for Dev" or "Playground" page's only subpage with content can become
   // the main design page, before the pages are matched (its parent is then removed as a leftover).
   if (figma.editorType === 'figma') {
-    const promotion = await findPromotion(template, mainPageName(template, data), pages, nameOf).catch((error) => {
+    const promotion = await promotionFor(template, data, pages, nameOf).catch((error) => {
       console.warn("Couldn't check for an old main design page", error);
       return null;
     });
@@ -258,6 +290,22 @@ async function planCleanUp(template: TemplateDef, data: NewFileData, isDivider: 
     }
   }
   // TEMPORARY: old-file-leftovers (end)
+  // TEMPORARY: website-cleanup (start)
+  // The Website (TEMP) template's own rules for the pages Blank doesn't have (see src/temporary/website-cleanup/pages.ts).
+  if (isWebsiteCleanup(template.id)) {
+    try {
+      const planned = new Set(removals.flatMap((group) => [group.page, ...group.subpages.map((s) => s.page)]));
+      const website = await websitePageCleanup(pages, entries.map((entry) => entry.page), planned, nameOf);
+      removals.push(...website.removals);
+      for (const { page, newName, line } of website.renames) {
+        renames.set(page, newName);
+        renameLines.push(line);
+      }
+    } catch (error) {
+      console.warn("Couldn't check the website file's pages", error);
+    }
+  }
+  // TEMPORARY: website-cleanup (end)
   const removed = new Set(removals.flatMap((group) => [group.page, ...group.subpages.map((s) => s.page)]));
   const staying = pages.filter((page) => !removed.has(page));
 
@@ -302,6 +350,10 @@ async function planCleanUp(template: TemplateDef, data: NewFileData, isDivider: 
     } else if (slot !== 'main') order.push(...withGroups([slot]));
   }
   for (const page of staying) if (!order.includes(page) && !extraDividers.includes(page)) order.push(page); // shouldn't happen
+  // TEMPORARY: website-cleanup (start)
+  const sideLast = isWebsiteCleanup(template.id) ? sidePagesLast(order, extraDividers, groups, isDivider, nameOf) : null;
+  if (sideLast) order.splice(0, order.length, ...sideLast.order);
+  // TEMPORARY: website-cleanup (end)
 
   return {
     renames,
@@ -311,6 +363,7 @@ async function planCleanUp(template: TemplateDef, data: NewFileData, isDivider: 
     order,
     topLevelBefore: staying.filter((page) => !isDivider(page) && !fileParent.has(page)),
     groups,
+    addDividersBefore: sideLast?.addDividersBefore ?? [], // TEMPORARY: website-cleanup
   };
 }
 
@@ -321,6 +374,8 @@ async function planCleanUp(template: TemplateDef, data: NewFileData, isDivider: 
  */
 type Slot = PageNode | { divider: string } | 'main' | 'others';
 const isDividerSlot = (slot: Slot): slot is { divider: string } => typeof slot === 'object' && 'divider' in slot;
+
+const dividerAddedLine = (name: string) => `Added a divider before '${name.trim()}'`; // TEMPORARY: website-cleanup
 
 function dividerLines(count: number): string[] {
   if (count === 0) return [];

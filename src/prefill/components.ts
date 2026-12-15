@@ -1,8 +1,8 @@
 // The new cover's library components that "Fill project info" works with
-// (PREFILL_FROM_OLD_COVER in code.ts), found by key, so renaming them in the library is
+// (see index.ts), found by key, so renaming them in the library is
 // safe. Moving them to another library changes their keys: update them here.
 
-import type { LibraryComponent } from '../../library';
+import type { LibraryComponent } from '../library';
 
 /** "Figma Thumbnail / Project Info": the cover's project info, with the Project Team in it. */
 export const PROJECT_INFO: LibraryComponent = {

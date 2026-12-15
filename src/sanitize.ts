@@ -1,5 +1,6 @@
 import { fieldsOf, findTemplate, requiredFieldsOf } from './templates';
 import type { FormField, NewFileData } from './types';
+import { hasDarkMode } from './dark-mode';
 
 // Same constraints as the UI (Figma: "Input validation & constraints"). The UI
 // already enforces them; this is a safety net so the plugin never acts on bad data.
@@ -55,11 +56,13 @@ export function sanitize(
     if (url === null && complete) return 'GitHub issue URL is not a valid issue link';
     if (url !== null) clean.githubIssueUrl = url;
   }
+  if (has('projectTeam')) clean.addMeToTeam = data.addMeToTeam === true;
+  if (hasDarkMode(template)) clean.darkMode = data.darkMode === true;
   if (has('products') && Array.isArray(data.products)) {
     clean.products = data.products.map((product) => cleanText(product, LIMITS.product)).filter(Boolean);
   }
   for (const field of complete ? requiredFieldsOf(template) : []) {
-    if (field === 'externalAccess') continue; // a switch; never required (requiredFieldsOf drops it)
+    if (field === 'externalAccess' || field === 'projectTeam') continue; // a switch; never required (requiredFieldsOf drops it)
     if (unavailable.includes(field)) continue; // disabled in the form, so it can't be filled in
     const value = clean[field];
     if (Array.isArray(value) ? value.length === 0 : !value) {

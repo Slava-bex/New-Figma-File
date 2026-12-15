@@ -6,9 +6,11 @@
   "fields": [
     "description",
     "contributors",
+    "products",
     "externalAccess"
   ],
   "requiredFields": [],
+  "collapsedFields": ["description", "products"],
   "fileName": "[Title]",
   "mainDesignPage": "[Title]",
   "pages": [

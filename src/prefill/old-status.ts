@@ -1,12 +1,12 @@
-// The old cover's status on the new thumbnail (experimental, see index.ts): runs after
+// The old cover's status on the new thumbnail (see index.ts): runs after
 // Create. An old thumbnail's status badge whose state has a match in OLD_STATUSES sets
 // the new thumbnail's status badge to it and shows it ("Show Status"). Only from the
 // "OLD Thumbnail" sections; a new thumbnail that already shows a status keeps it.
 
-import { findInstances, THUMBNAIL, variantValue, withComponentCache } from '../../library';
-import { namesMatch } from '../../name-matching';
-import { isOldThumbnailSection } from '../../thumbnail-page';
-import { hasProperty, setProperties, variantOptions } from '../../create/helpers';
+import { findInstances, THUMBNAIL, variantValue, withComponentCache } from '../library';
+import { namesMatch } from '../name-matching';
+import { isOldThumbnailSection } from '../thumbnail-page';
+import { hasProperty, setProperties, variantOptions } from '../create/helpers';
 import { OLD_STATUS_BADGE, SHOW_STATUS, STATUS_BADGE } from './components';
 import { thumbnailPageWithOldCover } from './old-cover-detection';
 import { findByKeyOrName, isVisibleWithin } from './sources';

@@ -7,9 +7,9 @@
 // the page outside the new cover. Hidden layers don't count (e.g. older teams'
 // switched-off 2nd and 3rd colleagues).
 
-import { findInstances, type LibraryComponent } from '../../library';
-import { nameForMatching, namesMatch } from '../../name-matching';
-import { isOldThumbnailSection } from '../../thumbnail-page';
+import { findInstances, type LibraryComponent } from '../library';
+import { nameForMatching, namesMatch } from '../name-matching';
+import { isOldThumbnailSection } from '../thumbnail-page';
 import { employeeName, isPlaceholder, type Team } from './components';
 import { samePerson } from './match-people';
 

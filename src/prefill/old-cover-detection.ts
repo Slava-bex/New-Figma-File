@@ -5,7 +5,7 @@
 // pages' layers are passed on too, so the form's pre-fill follows an old cover that's
 // placed or removed while the plugin is open.
 
-import { isOldThumbnailSection, thumbnailPages } from '../../thumbnail-page';
+import { isOldThumbnailSection, thumbnailPages } from '../thumbnail-page';
 
 /** The first thumbnail page with an "OLD Thumbnail" section (loading the thumbnail pages to look), or null. */
 export async function thumbnailPageWithOldCover(): Promise<PageNode | null> {

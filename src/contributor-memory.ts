@@ -6,15 +6,19 @@ import { cleanText, LIMITS } from './sanitize';
 // on Create and pre-filled on the next launch. Stored per user via clientStorage.
 const CONTRIBUTOR_NAME_KEY = 'contributorName';
 
-function findOwnName(contributors: string | undefined): string | null {
+/**
+ * Whether a contributors entry is the current user: their full name, or its first part on
+ * a word boundary ("Slava" for "Slava Bronevitskiy"; "Sla" doesn't count).
+ */
+export function isOwnName(entry: string): boolean {
   const fullName = figma.currentUser?.name?.trim().toLowerCase();
-  if (!fullName || !contributors) return null;
-  for (const entry of contributors.split(',').map((part) => part.trim()).filter(Boolean)) {
-    const candidate = entry.toLowerCase();
-    // Must match the start of the full name on a word boundary ("Sla" doesn't count).
-    if (fullName === candidate || fullName.startsWith(`${candidate} `)) return entry;
-  }
-  return null;
+  const candidate = entry.trim().toLowerCase();
+  return !!fullName && !!candidate && (fullName === candidate || fullName.startsWith(`${candidate} `));
+}
+
+function findOwnName(contributors: string | undefined): string | null {
+  if (!contributors) return null;
+  return contributors.split(',').map((part) => part.trim()).find(isOwnName) ?? null;
 }
 
 export async function loadContributorName(): Promise<string> {

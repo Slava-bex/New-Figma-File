@@ -239,6 +239,7 @@ export async function captureFile(): Promise<CaptureResult> {
     // Contributors only when the template's thumbnail shows them.
     fields: FORM_FIELDS.filter((field) => field !== 'contributors' || showsContributors),
     requiredFields: [],
+    collapsedFields: [],
     fileName,
     mainDesignPage,
     pages,

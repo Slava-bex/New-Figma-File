@@ -4,10 +4,12 @@
   "templateFormHeading": "Living feature file",
   "thumbnailTitleLabel": "Feature name",
   "fields": [
+    "projectTeam",
     "products",
     "externalAccess"
   ],
   "requiredFields": ["products"],
+  "collapsedFields": [],
   "fileName": "[Product] - [Feature name]",
   "mainDesignPage": "💻  Design",
   "pages": [

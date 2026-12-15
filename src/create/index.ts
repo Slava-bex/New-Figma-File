@@ -9,6 +9,7 @@ import {
   editorOf,
   fileGroups,
   indentOf,
+  isDividerName,
   isComponent,
   isFrame,
   isSection,
@@ -30,6 +31,8 @@ import { saveBackupVersion } from '../backup';
 import { StoppedError } from '../progress';
 import { fileNameFor, nameFor } from '../placeholders';
 import { CreateContext, placeComponent, setFileThumbnail, solid, type Parent } from './helpers';
+import { existingDesignPage, type ContentCheck } from './existing-design-pages';
+import { pageBackground } from '../dark-mode';
 import {
   applyPageOrder,
   dashNamedPages,
@@ -70,6 +73,8 @@ async function buildFile(
    * `skipMainPage`: when the file lacks the main design page and the template gives it
    * no content, no new one is made (nor is "Page 1" taken over), e.g. because the file
    * has design pages of its own; `reason` is shown under the done page's warnings.
+   * Without it, Create still skips it next to the file's own design pages (see
+   * existingDesignPage), with `hasUserContent` telling which pages have content (default: any layer).
    * `onProgress`: called with the phase, before the backup and before each template
    * page. It may throw a StoppedError (see src/progress.ts) to stop the run: before the
    * backup, nothing has changed; later, the run's changes are rolled back, as on an error.
@@ -84,6 +89,7 @@ async function buildFile(
     thumbnailChanged = false,
     renameFirst,
     skipMainPage,
+    hasUserContent,
   }: {
     onZoomed?: () => void;
     keepClearRight?: number;
@@ -91,6 +97,7 @@ async function buildFile(
     thumbnailChanged?: boolean;
     renameFirst?: { page: PageNode; newName: string; line: string; asMainPage?: boolean };
     skipMainPage?: { reason: string };
+    hasUserContent?: ContentCheck;
   } = {},
 ): Promise<{
   fileName: string;
@@ -156,7 +163,10 @@ async function buildFile(
   const startPage = figma.currentPage;
   // Always ends on the thumbnail's page, never a divider, also when Create fails.
   try {
-    for (const [index, def] of template.pages.entries()) {
+    for (const [index, templateDef] of template.pages.entries()) {
+      // The page's background in the chosen mode ("Dark background", see src/dark-mode.ts); dividers have none.
+      const background = isDividerName(templateDef.name) ? templateDef.background : pageBackground(templateDef.background, data.darkMode);
+      const def: PageDef = { ...templateDef, background };
       try {
         onProgress?.(buildingPhase);
         const isMain = !!template.mainDesignPage && def.name === template.mainDesignPage;
@@ -188,11 +198,18 @@ async function buildFile(
             continue;
           }
         }
-        const skipped = isMain && !!skipMainPage && emptyInTemplate;
+        // No empty main design page next to the file's existing design pages (see existingDesignPage).
+        let skipMain = skipMainPage;
+        if (!skipMain && isMain && !parentPage && emptyInTemplate && editor === 'figma') {
+          const mainName = names(def.name.trimStart());
+          const existing = await existingDesignPage(mainName, originalOrder.filter((p) => !p.removed), hasUserContent);
+          if (existing) skipMain = { reason: `Skipped creating '${mainName}': existing design pages found` };
+        }
+        const skipped = isMain && !!skipMain && emptyInTemplate;
         const mayCreate = !(isMain && editor === 'figjam' && hasOwnPages) && !skipped;
         const found = await ensurePage(ctx, def, names, { isMain, mayCreate, mayTakeOver: !skipped, pool, subpage: !!parentPage });
         resolved[index] = found?.page ?? null;
-        if (!found && skipped && skipMainPage) notices.push(skipMainPage.reason);
+        if (!found && skipped && skipMain) notices.push(skipMain.reason);
         if (!found && isMain && !parentPage && editor === 'figma') mainMissingAt = entries.filter((e) => !e.parent).length;
         // The board's own pages stand in for the main design page; nothing to report.
         if (!found) continue;
@@ -221,6 +238,8 @@ async function buildFile(
             !fillsEmptyPage && hasContent && isThumbnailPageName(page.name) ? await thumbnailPageState(page, thumbnailChanged) : 'current';
           const updatesThumbnailPage = thumbnailState !== 'current';
           if (!fillsEmptyPage && !updatesThumbnailPage) {
+            // Its content stays, but its background follows "Dark background" (see setBackground).
+            setBackground(ctx, page, def.background, { existing: true });
             if (kind === 'exact') notices.push(`Skipped creating '${page.name.trimStart()}': already exists`);
             reused = true;
             continue;
@@ -239,11 +258,7 @@ async function buildFile(
               cleanup.push(`Kept old content of '${page.name.trimStart()}' in place: couldn't move it into a section`);
             }
           }
-          if (def.background) {
-            const oldBackgrounds = page.backgrounds;
-            ctx.onRollback(() => (page.backgrounds = oldBackgrounds));
-            page.backgrounds = [solid(def.background)];
-          }
+          setBackground(ctx, page, def.background, { existing: true });
           ctx.firstPage ??= page;
         }
         if (!page.isPageDivider) built = true;
@@ -257,8 +272,9 @@ async function buildFile(
         });
         if (oldSection) placeRightOf(oldSection, placed, gap);
         if (keptOldContent) placeLeftOf(placed, keptOldContent, gap);
-        // So a re-run knows this cover is its own (see thumbnailPageState).
-        if (isThumbnailPageName(page.name)) for (const node of placed) markPlacedByCreate(node);
+        // So a re-run knows what's its own: its cover (see thumbnailPageState), and pages with
+        // nothing else on them (their background follows "Dark background", see setBackground).
+        for (const node of placed) markPlacedByCreate(node);
         // Put the form data into whatever library components were placed.
         let placedThumbnail = false;
         for (const node of placed) {
@@ -293,6 +309,9 @@ async function buildFile(
     }
     if (dividers.added) built = true;
     cleanup.push(...arrangeInTemplateOrder(entries, originalOrder, fileParent, mainPage, mainMissingAt));
+
+    const backgroundsLine = backgroundsReport(ctx, data.darkMode);
+    if (backgroundsLine) cleanup.push(backgroundsLine);
 
     // FigJam can't set a file thumbnail.
     if (ctx.thumbnail && editor === 'figma') await setFileThumbnail(ctx.thumbnail);
@@ -578,7 +597,7 @@ function placeRightOf(section: SectionNode, nodes: SceneNode[], gap: number) {
  * - "takeover": for the template's main design page, the file's "Page 1"; renamed, its content stays,
  * - "new": a new page, unless `mayCreate` is false: then null, and no page is made.
  * `mayTakeOver` false: "Page 1" isn't taken over either.
- * Only "takeover" and "new" pages get the template's background and content.
+ * Only "takeover" and "new" pages get the template's content; the background, see setBackground.
  * oldName is set when an existing page was renamed. Existing dividers aren't matched
  * here; they take the place of the template's dividers afterwards (see reuseDividers).
  *
@@ -629,10 +648,50 @@ async function ensurePage(
   }
 
   page.name = name;
-  if (def.background) page.backgrounds = [solid(def.background)];
+  setBackground(ctx, page, def.background, { existing: !!page1 });
   ctx.claimedPages.add(page);
   ctx.firstPage ??= page;
   return { page, kind: page1 ? 'takeover' : 'new', oldName };
+}
+
+/**
+ * Gives a template page its background (in the chosen "Dark background" mode), on every
+ * run, unless the page has content Create didn't place: anything besides what it marked
+ * (see markPlacedByCreate) and "OLD Thumbnail" sections. Undone on rollback. An `existing`
+ * page whose background changes, or would have but for its content, is counted in
+ * ctx.backgrounds (for the done page's report, see backgroundsLine).
+ */
+function setBackground(ctx: CreateContext, page: PageNode, background: string | undefined, { existing }: { existing: boolean }) {
+  if (!background || page.isPageDivider) return;
+  const changes = !hasBackground(page, background);
+  if (!page.children.every((node) => isPlacedByCreate(node) || isOldThumbnailSection(node))) {
+    if (existing && changes) ctx.backgrounds.skipped++;
+    return;
+  }
+  if (existing && changes) ctx.backgrounds.set++;
+  const oldBackgrounds = page.backgrounds;
+  ctx.onRollback(() => (page.backgrounds = oldBackgrounds));
+  page.backgrounds = [solid(background)];
+}
+
+/** Whether the page's background is just `hex` (one visible solid paint of that color). */
+function hasBackground(page: PageNode, hex: string): boolean {
+  const [paint, ...rest] = page.backgrounds;
+  if (!paint || rest.length || paint.type !== 'SOLID' || paint.visible === false || (paint.opacity ?? 1) !== 1) return false;
+  const { r, g, b } = solid(hex).color;
+  const near = (a: number, z: number) => Math.abs(a - z) < 0.5 / 255;
+  return near(paint.color.r, r) && near(paint.color.g, g) && near(paint.color.b, b);
+}
+
+/**
+ * The done page's line when existing pages' backgrounds changed: "Set Dark background on 3
+ * pages (1 skipped)" (skipped: pages with their own content). None without the switch (FigJam).
+ */
+function backgroundsReport(ctx: CreateContext, darkMode: boolean | undefined): string | null {
+  const { set, skipped } = ctx.backgrounds;
+  if (darkMode === undefined || set === 0) return null;
+  const pages = set === 1 ? '1 page' : `${set} pages`;
+  return `Set ${darkMode ? 'Dark' : 'Light'} background on ${pages}${skipped ? ` (${skipped} skipped)` : ''}`;
 }
 
 /**

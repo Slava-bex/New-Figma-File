@@ -2,6 +2,7 @@
 // Each template is self-contained. See templates/README.md for how to edit them.
 
 import loaded from 'build:all-templates';
+import { darkByDefault, hasDarkMode } from './dark-mode';
 import { placeholdersOf, unknownPlaceholders } from './placeholders';
 import { FORM_FIELDS, type FileType, type FormField } from './types';
 
@@ -27,6 +28,11 @@ export interface TemplateDef {
   fields: FormField[];
   /** Fields from `fields` that must be filled in, e.g. ["products"] (at least one product). */
   requiredFields?: FormField[];
+  /**
+   * Optional fields from `fields` shown collapsed behind their label, e.g. ["products"]
+   * (only those in COLLAPSIBLE_FIELDS; a required field is always open). Others are open.
+   */
+  collapsedFields?: FormField[];
   /**
    * Suggested file name, shown after creating the file, e.g. "[Product] - [Project name]".
    * Empty placeholders and the separators next to them are dropped. Default: the name field alone.
@@ -223,13 +229,25 @@ export function usableTemplate(id: FileType): TemplateDef {
   return template;
 }
 
+/** Fields that are switches: they always have a value, so they can't be required. */
+const OPTIONAL_ONLY: readonly string[] = ['externalAccess', 'projectTeam'];
+
+/** Fields the form can show collapsed behind their label (see collapsedFields). */
+export const COLLAPSIBLE_FIELDS: readonly string[] = ['description', 'products'];
+
 /** The template's known fields; unknown ones are ignored (see templateWarnings). */
 export const fieldsOf = (template: TemplateDef): FormField[] =>
   (template.fields ?? []).filter((field) => FORM_FIELDS.includes(field));
 
 /** The template's required fields that it shows and that can be required; others are ignored. */
 export const requiredFieldsOf = (template: TemplateDef): FormField[] =>
-  (template.requiredFields ?? []).filter((field) => field !== 'externalAccess' && fieldsOf(template).includes(field));
+  (template.requiredFields ?? []).filter((field) => !OPTIONAL_ONLY.includes(field) && fieldsOf(template).includes(field));
+
+/** The template's collapsed fields that it shows, that can collapse and that aren't required; others are open. */
+export const collapsedFieldsOf = (template: TemplateDef): FormField[] =>
+  (template.collapsedFields ?? []).filter(
+    (field) => COLLAPSIBLE_FIELDS.includes(field) && fieldsOf(template).includes(field) && !requiredFieldsOf(template).includes(field),
+  );
 
 /** The templates offered in an editor, in list order. */
 export const templatesFor = (editor: TemplateEditor) => TEMPLATES.filter((template) => editorOf(template) === editor);
@@ -243,6 +261,11 @@ export const templateSummaries = (editor: TemplateEditor) =>
     thumbnailTitleLabel: template.thumbnailTitleLabel,
     fields: fieldsOf(template),
     requiredFields: requiredFieldsOf(template),
+    collapsedFields: collapsedFieldsOf(template),
+    // Whether the form shows "Dark background", and how it starts before the user's choice is
+    // remembered (see src/dark-mode.ts).
+    darkMode: hasDarkMode(template),
+    darkByDefault: darkByDefault(template),
   }));
 
 // ---- Checks ----
@@ -343,10 +366,19 @@ export function templateWarnings(template: TemplateDef): string[] {
     }
   }
   for (const field of template.requiredFields ?? []) {
-    if (field === 'externalAccess') {
-      warn("Couldn't make externalAccess required", "it's a switch, so it always has a value", 'It stays optional');
+    if (OPTIONAL_ONLY.includes(field)) {
+      warn(`Couldn't make ${field} required`, "it's a switch, so it always has a value", 'It stays optional');
     } else if (!(template.fields ?? []).includes(field)) {
       warn(`Couldn't make "${field}" required`, "it isn't in the template's fields", 'It was ignored');
+    }
+  }
+  for (const field of template.collapsedFields ?? []) {
+    if (!COLLAPSIBLE_FIELDS.includes(field)) {
+      warn(`Couldn't collapse "${field}"`, `only these fields can collapse: ${COLLAPSIBLE_FIELDS.join(', ')}`, 'It shows open');
+    } else if (!(template.fields ?? []).includes(field)) {
+      warn(`Couldn't collapse "${field}"`, "it isn't in the template's fields", 'It was ignored');
+    } else if (requiredFieldsOf(template).includes(field)) {
+      warn(`Couldn't collapse "${field}"`, "it's required", 'It shows open');
     }
   }
   for (const placeholder of unknownPlaceholders(template.fileName ?? '', template)) {

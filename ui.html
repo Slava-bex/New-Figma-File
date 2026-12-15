@@ -107,12 +107,17 @@
       padding: 0 var(--spacer-1);
       border-radius: var(--radius-medium);
       background: var(--figma-color-bg-secondary);
-      color: var(--figma-color-text-secondary);
+      color: var(--figma-color-text-tertiary);
       font-weight: normal;
+    }
+    /* Placeholders: a step quieter than the hints (Figma's tertiary text, faded); figui3 leaves them to the browser. */
+    fig-input-text ::placeholder {
+      color: color-mix(in srgb, var(--figma-color-text-tertiary) 50%, transparent);
+      opacity: 1;
     }
     .hint {
       margin: 0;
-      color: var(--figma-color-text-secondary);
+      color: var(--figma-color-text-tertiary);
       font: var(--body-medium-font);
     }
     /* Plugin version, right side of the File type heading row: present but quiet. */
@@ -543,7 +548,6 @@
       padding-left: var(--spacer-3);
       color: var(--figma-color-text-secondary);
     }
-    /* EXPERIMENTAL: prefill-from-old-cover (start) */
     #project-info-report,
     #done-project-info-list {
       margin: 0;
@@ -551,7 +555,6 @@
       color: var(--figma-color-text-secondary);
     }
     #project-info-report:empty { display: none; }
-    /* EXPERIMENTAL: prefill-from-old-cover (end) */
     /* TEMPORARY: clean-up-button (start) */
     #clean-up-report {
       margin: 0;
@@ -630,8 +633,9 @@
       </fig-stack>
 
       <!-- Short description -->
-      <!-- Collapsed by default so it doesn't invite filling in; the label toggles it. -->
+      <!-- Open with a plain label, or (in the template's "collapsedFields") collapsed behind the toggle, so it doesn't invite filling in (see applyLayout). -->
       <fig-stack id="description-section" direction="vertical" gap="2" full data-field="description">
+        <label class="section-label" id="description-label" for="description" hidden>Short description <span class="tag">Optional</span></label>
         <button type="button" class="section-label disclosure" id="description-toggle"
                 aria-expanded="false" aria-controls="description-body">
           Short description
@@ -656,10 +660,16 @@
         <fig-input-text id="github-issue-url" size="large" placeholder="https://github.com/bookingexperts/monorepo/issues/12345" full></fig-input-text>
       </fig-stack>
 
+      <!-- Project team: only for templates whose cover has a Project Team ("projectTeam" in
+           their fields). Ticked by default in a new file (see 'old-cover-values'). -->
+      <fig-stack direction="vertical" gap="2" full data-field="projectTeam">
+        <fig-switch id="add-me-to-team" label="Add me to the project team"></fig-switch>
+      </fig-stack>
+
       <!-- Product -->
-      <!-- Design templates: always open. FigJam: optional, collapsed by default, the toggle opens it. -->
+      <!-- Open with a plain label, or (in the template's "collapsedFields", e.g. Blank, FigJam) collapsed behind the toggle (see applyLayout). -->
       <fig-stack direction="vertical" gap="2" full data-field="products">
-        <p class="section-label" id="product-label">Product</p>
+        <p class="section-label" id="product-label">Product <span class="tag">Optional</span></p>
         <button type="button" class="section-label disclosure" id="products-toggle"
                 aria-expanded="false" aria-controls="products-body" hidden>
           Product
@@ -689,19 +699,21 @@
         </fig-stack>
       </fig-stack>
 
-      <!-- Data protection -->
-      <fig-stack direction="vertical" gap="2" full data-field="externalAccess">
-        <p class="section-label">External access</p>
-        <fig-switch id="external-access" label="(Could be) Accessible externally"></fig-switch>
+      <!-- Switches, close together like one group: data protection, and dark mode (Figma templates only, see src/dark-mode.ts). -->
+      <fig-stack direction="vertical" gap="1" full>
+        <fig-stack direction="vertical" full data-field="externalAccess">
+          <fig-switch id="external-access" label="(Could be) Accessible externally"></fig-switch>
+        </fig-stack>
+        <fig-stack id="dark-mode-section" direction="vertical" full hidden>
+          <fig-switch id="dark-mode" label="Dark background"></fig-switch>
+        </fig-stack>
       </fig-stack>
 
-      <!-- EXPERIMENTAL: prefill-from-old-cover (start)
-           DEBUG_PREFILL in code.ts: what the last pre-fill from the old cover did, per field. -->
+      <!-- DEBUG_PREFILL in code.ts: what the last pre-fill from the old cover did, per field. -->
       <aside class="dev-panel" id="prefill-debug" hidden>
         <strong id="prefill-debug-title">Pre-fill debug</strong>
         <pre id="prefill-debug-log" style="margin: 0; white-space: pre-wrap; font: 10px/1.4 ui-monospace, Menlo, monospace;"></pre>
       </aside>
-      <!-- EXPERIMENTAL: prefill-from-old-cover (end) -->
 
       <!-- Stays at the bottom of the window when the form is taller than it (see .sticky-actions). -->
       <div class="sticky-actions">
@@ -795,23 +807,20 @@
         <p class="section-label">Clean-up actions</p>
         <ul id="done-cleanup-list"></ul>
       </fig-stack>
-      <!-- EXPERIMENTAL: prefill-from-old-cover (start)
-           What filling the Project Info (team, additional links) from the old cover did, right after Create. -->
+      <!-- What filling the Project Info (team, additional links) from the old cover did, right after Create. -->
       <fig-stack id="done-project-info" direction="vertical" gap="1" full hidden>
         <p class="section-label">Project info</p>
         <ul id="done-project-info-list"></ul>
       </fig-stack>
-      <!-- EXPERIMENTAL: prefill-from-old-cover (end) -->
       <!-- Only when pages were skipped: runs Create with the same values again,
            e.g. after deleting or renaming the pages that were in the way. -->
       <fig-button id="create-again" size="large" full hidden>Re-create file structure</fig-button>
 
-      <!-- EXPERIMENTAL: prefill-from-old-cover (start)
-           Only shown when PREFILL_FROM_OLD_COVER is on in code.ts: on the done page, and on the
+      <!-- Only shown with DEBUG_PREFILL in code.ts: on the done page, and on the
            File type step while the file has an old cover (moved there by placeProjectInfo). -->
       <aside id="project-info" class="dev-panel" hidden>
         <div class="dev-panel-header">
-          <strong>Project info (EXPERIMENTAL)</strong>
+          <strong>Project info (debug)</strong>
           <fig-button id="project-info-run" variant="secondary" size="small">Fill project info</fig-button>
         </div>
         <p class="dev-panel-note" id="project-info-status">
@@ -819,7 +828,6 @@
         </p>
         <ul id="project-info-report"></ul>
       </aside>
-      <!-- EXPERIMENTAL: prefill-from-old-cover (end) -->
     </section>
 
     <!-- Only shown when DEBUG is on in code.ts. -->
@@ -890,6 +898,7 @@
 
     // Step 1 -> step 2: show only the sections the chosen template lists in "fields".
     function openDetails(type) {
+      const wasWebsiteForm = isWebsiteForm(); // TEMPORARY: website-cleanup
       fileType = type;
       $('#details-heading').textContent = FILE_TYPES[type].templateFormHeading;
       $('#name-label').textContent = FILE_TYPES[type].thumbnailTitleLabel;
@@ -897,7 +906,10 @@
         section.hidden = !FILE_TYPES[type].fields.includes(section.dataset.field);
       }
       applyUnavailable(type);
-      applyRequired(FILE_TYPES[type].requiredFields);
+      applyLayout(FILE_TYPES[type].requiredFields, FILE_TYPES[type].collapsedFields ?? []);
+      applyDarkMode(type);
+      // Into or out of the Website (TEMP) form: pre-filled again with its own values, or the regular ones. TEMPORARY: website-cleanup
+      if (lastPrefillValues && isWebsiteForm() !== wasWebsiteForm) prefillFromOldCover(lastPrefillValues); // TEMPORARY: website-cleanup
       // Messages mention the field label, which depends on the template.
       for (const id of Object.keys(FIELDS)) refresh(id);
       placeCleanUpTool('form'); // TEMPORARY: clean-up-button
@@ -917,7 +929,7 @@
       stepDetails.hidden = true;
       stepType.hidden = false;
       renderBusy(); // hides the overlay over the File type list
-      placeProjectInfo('type'); // EXPERIMENTAL: prefill-from-old-cover
+      placeProjectInfo('type');
       updateDebug();
       stepType.querySelector(`[data-type="${previous}"]`)?.focus();
     }
@@ -1096,17 +1108,27 @@
       if (unavailable.has('products')) showMessage(productGroup, null);
     }
 
-    function applyRequired(required) {
+    // Per template: which fields are required ("requiredFields") and which optional ones show
+    // collapsed ("collapsedFields"; see COLLAPSIBLE). Required ones have no "Optional" tag and are open.
+    function applyLayout(required, collapsed) {
       for (const [field, id] of Object.entries(TEXT_FIELD_INPUTS)) {
         FIELDS[id].required = required.includes(field) && !unavailable.has(field);
-        // A required field isn't "Optional", and isn't hidden behind a toggle.
         const section = $(`[data-field="${field}"]`);
         for (const tag of section.querySelectorAll('.tag')) tag.hidden = FIELDS[id].required;
       }
-      if (FIELDS.description.required && descriptionToggle.getAttribute('aria-expanded') !== 'true') descriptionToggle.click();
       productsRequired = required.includes('products') && !unavailable.has('products');
-      productsToggle.querySelector('.tag').hidden = productsRequired;
-      if (productsRequired && isShown(productsToggle) && productsToggle.getAttribute('aria-expanded') !== 'true') productsToggle.click();
+      for (const tag of $('[data-field="products"]').querySelectorAll('.tag')) tag.hidden = productsRequired;
+      // Collapsed: the toggle, closed unless it was opened or has a value (e.g. from pre-fill).
+      // Otherwise: the plain label, open.
+      for (const [field, section] of Object.entries(COLLAPSIBLE)) {
+        const isRequired = field === 'products' ? productsRequired : FIELDS[TEXT_FIELD_INPUTS[field]].required;
+        const collapsible = collapsed.includes(field) && !isRequired;
+        section.label.hidden = collapsible;
+        section.toggle.hidden = !collapsible;
+        const open = !collapsible || section.hasValue() || isOpen(field);
+        section.toggle.setAttribute('aria-expanded', String(open));
+        section.body.hidden = !open;
+      }
       showMessage(productGroup, null);
     }
 
@@ -1137,27 +1159,30 @@
       return !firstInvalid;
     }
 
-    // Short description: collapsed by default, the label toggles it.
-    const descriptionToggle = $('#description-toggle');
-    descriptionToggle.addEventListener('click', () => {
-      const expand = descriptionToggle.getAttribute('aria-expanded') !== 'true';
-      descriptionToggle.setAttribute('aria-expanded', String(expand));
-      setSectionVisible($('#description-body'), expand, $('#description'));
-    });
-
-    // Product in FigJam (see collapseProducts): collapsed by default, the label toggles it.
-    const productsToggle = $('#products-toggle');
-    productsToggle.addEventListener('click', () => {
-      const expand = productsToggle.getAttribute('aria-expanded') !== 'true';
-      productsToggle.setAttribute('aria-expanded', String(expand));
-      setSectionVisible($('#products-body'), expand, productGroup.querySelector('fig-checkbox'));
-    });
-
-    // Swaps the Product label for the collapsed toggle (FigJam, where the product is optional extra).
-    function collapseProducts() {
-      $('#product-label').hidden = true;
-      productsToggle.hidden = false;
-      $('#products-body').hidden = true;
+    // ---- Collapsible sections ("collapsedFields" in templates/<id>.json, see applyLayout) ----
+    // Each: its plain label (open), its toggle (collapsed), its body, what gets focus when
+    // it opens, and whether it has a value (then it stays open).
+    const COLLAPSIBLE = {
+      description: {
+        label: $('#description-label'), toggle: $('#description-toggle'), body: $('#description-body'),
+        focus: () => $('#description'), hasValue: () => !!$('#description').value.trim(),
+      },
+      products: {
+        label: $('#product-label'), toggle: $('#products-toggle'), body: $('#products-body'),
+        focus: () => productGroup.querySelector('fig-checkbox'),
+        hasValue: () => [...productGroup.querySelectorAll('fig-checkbox')].some((checkbox) => checkbox.checked),
+      },
+    };
+    const isOpen = (field) => COLLAPSIBLE[field].toggle.getAttribute('aria-expanded') === 'true';
+    function setOpen(field, open) {
+      const section = COLLAPSIBLE[field];
+      section.toggle.setAttribute('aria-expanded', String(open));
+      setSectionVisible(section.body, open, section.focus());
+    }
+    for (const field of Object.keys(COLLAPSIBLE)) COLLAPSIBLE[field].toggle.addEventListener('click', () => setOpen(field, !isOpen(field)));
+    /** Opens a collapsed section, e.g. when pre-fill fills it in. */
+    function openSection(field) {
+      if (!COLLAPSIBLE[field].toggle.hidden && !isOpen(field)) setOpen(field, true);
     }
 
     // "Other" product: the name field is only shown while "Other" is checked.
@@ -1440,7 +1465,7 @@
       setCreating(true);
       lastData = collectData();
       const message = { type: 'create-file', data: lastData };
-      message.thumbnailChanged = prefilledState !== null && formState() !== prefilledState; // EXPERIMENTAL: prefill-from-old-cover
+      message.thumbnailChanged = prefilledState !== null && formState() !== prefilledState;
       post(message);
     });
 
@@ -1477,6 +1502,8 @@
             checkbox === otherCheckbox ? value('product-other-name') || 'Other' : checkbox.value,
           );
       }
+      if (isShown($('#add-me-to-team'))) data.addMeToTeam = $('#add-me-to-team').checked;
+      if (isShown($('#dark-mode'))) data.darkMode = $('#dark-mode').checked;
       data.externallyAccessible =
         isShown($('#external-access')) && !unavailable.has('externalAccess') && $('#external-access').checked;
       return data;
@@ -1579,7 +1606,6 @@
       flashLabel($('#file-name-copy-label'), copyText($('#file-name').textContent) ? 'Copied' : 'Copy failed');
     });
 
-    // EXPERIMENTAL: prefill-from-old-cover (start)
     // "Fill project info" box (DEBUG_PREFILL in code.ts), to run it by hand: on the done
     // page, and on the File type step while the file has an old cover (an "OLD Thumbnail"
     // section on its thumbnail page; the plugin keeps that up to date). One box, moved to
@@ -1642,6 +1668,19 @@
       $(`#${id}`).addEventListener('input', () => editedByUser.add(id));
     }
     $('#external-access').addEventListener('change', () => editedByUser.add('external-access'));
+    $('#add-me-to-team').addEventListener('change', () => editedByUser.add('add-me-to-team'));
+
+    // ---- Dark background (see src/dark-mode.ts) ----
+    // Set when a template's form opens: the remembered choice, or else what the template
+    // suggests (its main design page's background). Never after the user switched it themselves.
+    let rememberedDarkMode = null; // from 'init'
+    const darkModeSwitch = $('#dark-mode');
+    darkModeSwitch.addEventListener('change', () => editedByUser.add('dark-mode'));
+    function applyDarkMode(type) {
+      $('#dark-mode-section').hidden = !FILE_TYPES[type].darkMode;
+      if (!FILE_TYPES[type].darkMode || editedByUser.has('dark-mode')) return;
+      darkModeSwitch.checked = rememberedDarkMode ?? !!FILE_TYPES[type].darkByDefault;
+    }
     productGroup.addEventListener('change', () => editedByUser.add('products'));
     const comparableName = (text) => String(text).normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
     // Old notations of products on old covers, and the product in the list they mean.
@@ -1680,6 +1719,8 @@
     }
 
     function prefillFromOldCover(values) {
+      lastPrefillValues = values; // TEMPORARY: website-cleanup
+      if (isWebsiteForm() && values.website) values = { ...values, ...values.website }; // TEMPORARY: website-cleanup
       if (lastData) return showPrefillDebug(['Nothing filled: Create was already clicked.']);
       const lines = [];
       const fileName = String(values.fileName ?? '').trim();
@@ -1698,7 +1739,7 @@
         else {
           $(`#${id}`).value = FIELDS[id].clean(value);
           refresh(id);
-          if (id === 'description' && descriptionToggle.getAttribute('aria-expanded') !== 'true') descriptionToggle.click();
+          if (id === 'description') openSection('description');
           lines.push(`${label}: "${$(`#${id}`).value}"${from}`);
         }
       }
@@ -1731,14 +1772,16 @@
           }
         }
         for (const checkbox of prefilledProducts) checkbox.checked = true;
-        // FigJam: the collapsed Product section opens to show what was ticked.
-        if (prefilledProducts.length && isShown(productsToggle) && productsToggle.getAttribute('aria-expanded') !== 'true') productsToggle.click();
+        // A collapsed Product section opens to show what was ticked.
+        if (prefilledProducts.length) openSection('products');
       }
       prefilledState = formState();
+      // The Website (TEMP) form: Check runs right after, with the pre-filled title (after
+      // openDetails has placed the box, when the pre-fill comes from there).
+      if (isWebsiteForm()) queueMicrotask(() => runCleanUpTool(true)); // TEMPORARY: website-cleanup
       updateDebug();
       showPrefillDebug(lines);
     }
-    // EXPERIMENTAL: prefill-from-old-cover (end)
 
     // TEMPORARY: clean-up-button (start)
     // "Clean up" box (CLEAN_UP_BOX_ON_FORM, CLEAN_UP_BOX_ON_DONE in code.ts): in the form's bottom bar, and on the done
@@ -1781,12 +1824,26 @@
     // Shown there with CLEAN_UP_BOX_ON_FORM or CLEAN_UP_BOX_ON_DONE (code.ts), each on its own.
     let cleanUpOnDone = false;
     let cleanUpOnForm = false;
+    // TEMPORARY: website-cleanup (start)
+    // The Website (TEMP) template's id (EXPERIMENTAL_WEBSITE_CLEANUP in code.ts), or null.
+    // Its form gets its own pre-filled values (the plugin sends them as `website`).
+    let websiteCleanupId = null;
+    let lastPrefillValues = null;
+    const isWebsiteForm = () => !!websiteCleanupId && fileType === websiteCleanupId;
+    // TEMPORARY: website-cleanup (end)
     function placeCleanUpTool(step) {
       if (step === 'form') stepDetails.querySelector('.sticky-actions').prepend(cleanUpTool);
       else $('#create-again').before(cleanUpTool);
       cleanUpTool.hidden = step === 'form' ? !cleanUpOnForm : !cleanUpOnDone;
       $('#clean-up-status').textContent = CLEAN_UP_NOTE;
       $('#clean-up-report').replaceChildren();
+      // TEMPORARY: website-cleanup (start)
+      // The Website (TEMP) form: always the box, with Check only (Create does the clean-up itself).
+      const websiteCheck = step === 'form' && !!websiteCleanupId && fileType === websiteCleanupId;
+      if (websiteCheck) cleanUpTool.hidden = false;
+      if (websiteCheck) $('#clean-up-status').textContent = 'Lists what Create will tidy or remove on the existing pages.';
+      $('#clean-up-run').hidden = websiteCheck && !cleanUpOnForm;
+      // TEMPORARY: website-cleanup (end)
     }
     // TEMPORARY: clean-up-button (end)
 
@@ -1838,7 +1895,7 @@
         void fileNameRow.offsetWidth; // restart the animation
         fileNameRow.classList.add('attention');
       }
-      placeProjectInfo('done'); // EXPERIMENTAL: prefill-from-old-cover
+      placeProjectInfo('done');
       placeCleanUpTool('done'); // TEMPORARY: clean-up-button
       document.body.dataset.nav = 'forward';
       stepDetails.hidden = true;
@@ -1850,7 +1907,6 @@
       const msg = event.data?.pluginMessage;
       if (msg?.type === 'progress') setBusyPhase(msg.operation === 'prefill' ? 'prefill' : 'main', msg.phase ?? null);
       if (msg?.type === 'capture-result') showCapture(msg);
-      // EXPERIMENTAL: prefill-from-old-cover (start)
       if (msg?.type === 'project-info-result') showProjectInfo(msg.lines ?? []);
       if (msg?.type === 'project-info-auto') showProjectInfoAuto(msg.lines ?? []);
       // Whether the file has an old cover, now and whenever that changes.
@@ -1862,11 +1918,13 @@
         setBusyPhase('prefill', 'Pre-filling the form');
         try {
           prefillFromOldCover(msg.values ?? {});
+          // On in a new file (no layers anywhere), or when you're already in the project team (switching
+          // it off then takes you out on Create), unless already switched on or off by hand.
+          if (!editedByUser.has('add-me-to-team')) $('#add-me-to-team').checked = !!msg.newFile || !!msg.values?.onTeam;
         } finally {
           setBusyPhase('prefill', null); // the read started it (see 'progress')
         }
       }
-      // EXPERIMENTAL: prefill-from-old-cover (end)
       if (msg?.type === 'clean-up-result') showCleanUpReport(!!msg.check, msg.lines ?? []); // TEMPORARY: clean-up-button
       // The plugin shows the error itself; just make the form usable again.
       if (msg?.type === 'create-failed') setCreating(false);
@@ -1882,7 +1940,7 @@
         // The form may already be open: a field that just became unavailable isn't required.
         if (fileType) {
           applyUnavailable(fileType);
-          applyRequired(FILE_TYPES[fileType].requiredFields);
+          applyLayout(FILE_TYPES[fileType].requiredFields, FILE_TYPES[fileType].collapsedFields ?? []);
         }
       }
       if (msg?.type === 'debug-file-name') $('#debug-file-name').textContent = msg.fileName || '—';
@@ -1894,13 +1952,14 @@
       }
       if (msg.templates) showTemplates(msg.templates);
       if (msg.features?.capture) $('#capture').hidden = false;
-      projectInfoEnabled = !!msg.features?.projectInfoBox; // EXPERIMENTAL: prefill-from-old-cover
-      prefillDebugEnabled = !!msg.features?.debugPrefill; // EXPERIMENTAL: prefill-from-old-cover
+      projectInfoEnabled = !!msg.features?.projectInfoBox;
+      prefillDebugEnabled = !!msg.features?.debugPrefill;
       // TEMPORARY: clean-up-button (start)
       cleanUpOnDone = !!msg.features?.cleanUpBoxOnDone;
       cleanUpOnForm = !!msg.features?.cleanUpBoxOnForm;
       $('#clean-up-tool').hidden = !cleanUpOnForm; // it starts on the form
       // TEMPORARY: clean-up-button (end)
+      websiteCleanupId = msg.features?.websiteCleanup ?? null; // TEMPORARY: website-cleanup
       debugEnabled = !!msg.features?.debug;
       // FigJam: never a File type list; the (only) FigJam template's form right away, without a slide-in.
       if (msg.editor === 'figjam' && msg.templates?.length) {
@@ -1912,12 +1971,11 @@
         // No File type step in FigJam: the version goes to the right of the form's heading.
         stepDetails.querySelector('.step-header').append($('#version'));
         $('#rename-label').textContent = 'Suggested file name';
-        collapseProducts();
         openDetails(msg.templates[0].id);
         delete document.body.dataset.nav;
       } else {
         stepType.hidden = false;
-        placeProjectInfo('type'); // EXPERIMENTAL: prefill-from-old-cover
+        placeProjectInfo('type');
       }
       if (msg.version) {
         $('#version').textContent = msg.version;
@@ -1925,13 +1983,38 @@
       }
       const contributors = $('#contributors');
       if (msg.contributors && !contributors.value) contributors.value = msg.contributors;
+      rememberedDarkMode = typeof msg.darkMode === 'boolean' ? msg.darkMode : null;
       // The first content is drawn: size the window to it (it then appears).
       contentReady = true;
       fitWindow();
     });
     // outerWidth/outerHeight: the Figma window's size (the top-level window's, even from
     // this iframe), which the plugin places its window against.
-    post({ type: 'ready', figmaWindow: { width: window.outerWidth, height: window.outerHeight, pixelRatio: window.devicePixelRatio, reduceMotion: matchMedia('(prefers-reduced-motion: reduce)').matches } });
+    const measureFigmaWindow = () => ({ width: window.outerWidth, height: window.outerHeight, pixelRatio: window.devicePixelRatio });
+    post({ type: 'ready', figmaWindow: { ...measureFigmaWindow(), reduceMotion: matchMedia('(prefers-reduced-motion: reduce)').matches } });
+    // This iframe isn't told when the Figma window changes size, so it checks a few times a
+    // second (three numbers, cheap). Once a new size stays the same for FIGMA_WINDOW_SETTLE
+    // (the resizing stopped, not just paused while dragging), it tells the plugin, which moves
+    // its window back into place: once, not while the Figma window is still being resized.
+    const FIGMA_WINDOW_CHECK = 100;
+    const FIGMA_WINDOW_SETTLE = 400;
+    let reportedFigmaWindow = JSON.stringify(measureFigmaWindow());
+    let pendingFigmaWindow = reportedFigmaWindow;
+    let pendingSince = Date.now();
+    setInterval(() => {
+      const size = measureFigmaWindow();
+      const key = JSON.stringify(size);
+      if (key !== pendingFigmaWindow) {
+        // It started changing (again): the plugin stops moving its window until it settles.
+        if (pendingFigmaWindow === reportedFigmaWindow) post({ type: 'figma-window-changing' });
+        pendingFigmaWindow = key;
+        pendingSince = Date.now();
+        return;
+      }
+      if (key === reportedFigmaWindow || Date.now() - pendingSince < FIGMA_WINDOW_SETTLE) return;
+      reportedFigmaWindow = key;
+      post({ type: 'figma-window', figmaWindow: size });
+    }, FIGMA_WINDOW_CHECK);
   </script>
 </body>
 </html>

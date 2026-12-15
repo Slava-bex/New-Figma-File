@@ -1,11 +1,15 @@
 // The plugin window's size and where it goes. Two placements:
-// - center, on launch: centered on the visible canvas, both ways, as if it were
-//   MAX_HEIGHT tall (so it stays put as it grows), never above the canvas's top edge.
+// - center, on launch: centered on the visible canvas, both ways, never above the
+//   canvas's top edge.
 // - right-center, once Create zooms to the thumbnail (moveToRightCenter), unless the
 //   user moved the window since launch: RIGHT_OFFSET from the right edge of the Figma
-//   window, centered vertically in it as if it were MAX_HEIGHT tall (so it stays put as
-//   it grows), never above its top. The window glides there (see animateTo). Create's
-//   zoom keeps the result clear of it (rightCenterCover).
+//   window, centered vertically in it, never above its top. The window glides there (see
+//   glideTo). Create's zoom keeps the result clear of it (rightCenterCover).
+// Figma can't anchor a window to its center: a resize keeps its top left. So with every
+// step of a height change, the window is moved in the same step to stay at its placement
+// (windowResized): one movement, growing from its center; and after the Figma window changes size
+// (figmaWindowResized), it glides to its placement in the new Figma window. Once the user
+// moves it, it stays put.
 //
 // Figma only places plugin windows in canvas coordinates, and only tells a plugin where
 // the canvas is, not the Figma window. So the UI reports the Figma window's size
@@ -34,6 +38,14 @@ export interface FigmaWindow {
 }
 
 let figmaWindow: FigmaWindow | undefined;
+/** Where the plugin keeps the window (see the top of this file); null once the user moved it. */
+let placement: 'center' | 'right' | null = 'center';
+/** The window's height, as last resized. */
+let windowHeight = INITIAL_HEIGHT;
+/** The latest move: a newer one stops an older glide (see glideTo); 0 while none is under way. */
+let lastMove = 0;
+let moving = 0;
+let resizeTimer: ReturnType<typeof setTimeout> | undefined;
 /** Where the plugin put the window last (window space), to tell whether the user moved it since. */
 let placedAt: Vector | undefined;
 let debug = false;
@@ -59,8 +71,196 @@ export function centerPosition(): Vector {
   const { center, bounds, zoom } = figma.viewport;
   return {
     x: Math.round(center.x - WIDTH / 2 / zoom),
-    y: Math.round(Math.max(bounds.y, center.y - MAX_HEIGHT / 2 / zoom)),
+    y: Math.round(Math.max(bounds.y, center.y - INITIAL_HEIGHT / 2 / zoom)),
   };
+}
+
+/**
+ * A pause between height changes longer than this starts a new resize (the UI animates the
+ * height every frame): only then is it checked whether the user moved the window, as
+ * mid-resize Figma may report the window's position a frame late.
+ */
+const RESIZE_GAP = 250;
+let lastResize = 0;
+
+/**
+ * Right after figma.ui.resize, in the same step: moves the window so it stays at its
+ * placement for the new height (see the top of this file). Called for every frame of the
+ * UI's height animation, so resizing and staying centered are one movement. Not while a
+ * glide is under way (it lands for the current height), nor once the user moved it.
+ * `now`: the first height, before the window shows. Never throws.
+ */
+export function windowResized(height: number, { now = false } = {}) {
+  windowHeight = height;
+  const startsResize = Date.now() - lastResize > RESIZE_GAP;
+  lastResize = Date.now();
+  if (resizeTimer !== undefined) clearTimeout(resizeTimer);
+  try {
+    if (!placement || moving) return;
+    if (!now && startsResize && movedByUser()) {
+      placement = null;
+      return log('stays put: moved by the user', { placedAt });
+    }
+    const target = placementTarget();
+    if (target) moveInWindowSpace(target);
+    if (now) placedAt = figma.ui.getPosition().windowSpace;
+    // Where it landed, once the resize is over (to notice the user moving it later).
+    else resizeTimer = setTimeout(() => (placedAt = figma.ui.getPosition().windowSpace), RESIZE_GAP);
+  } catch (error) {
+    console.warn("Couldn't place the plugin window", error);
+  }
+}
+
+/**
+ * The Figma window changed size or place (the UI watches it, and reports it once it stopped
+ * changing). After a size change, once the canvas settles too (see canvasSettled), the window
+ * glides to its placement in it, once; a changed position is Figma's doing, not the user's.
+ * Meanwhile Figma keeps showing the plugin window at the same distance from the Figma
+ * window's center, but keeps reporting it at the same distance from its top left (until the
+ * window is moved): so it shows half the Figma window's growth further. The glide starts
+ * from where it shows (shownAt), so it doesn't first jump to the reported position.
+ */
+export function figmaWindowResized(size: FigmaWindow) {
+  const before = figmaWindow;
+  figmaWindow = { ...figmaWindow, ...size };
+  log('Figma window changed (reported by the UI)', { before, figmaWindow, placement, placedAt });
+  if (before && before.width === size.width && before.height === size.height) return;
+  if (!placement) return;
+  if (resizeTimer !== undefined) clearTimeout(resizeTimer);
+  const id = ++figmaResize;
+  void canvasSettled().then(() => {
+    log(id === figmaResize ? 'canvas settled' : 'canvas settled (superseded)', { target: placementTarget() });
+    if (id === figmaResize) void backToPlacement({ movedByFigma: true });
+  });
+}
+
+/**
+ * The Figma window started changing size (the UI reports it right away, before the size settles):
+ * no moves until it settles. A move meanwhile (e.g. after a pause halfway through maximizing)
+ * would record the wrong size in sizeWhenMoved, and the next glide would start far off.
+ */
+export function figmaWindowChanging() {
+  ++figmaResize; // a resize still waiting for the canvas doesn't move the window
+  if (moving) ++lastMove; // stops a glide under way
+  log('Figma window changing: holding still');
+}
+
+/** The latest Figma window resize: an earlier one still waiting for the canvas doesn't move the window. */
+let figmaResize = 0;
+/**
+ * The Figma window's size when the plugin last moved its window, in Figma's interface pixels
+ * (so moving to a screen with another pixel ratio isn't taken as a resize): Figma then shows it
+ * where it reports it. After the Figma window changed size since, it shows elsewhere (see
+ * figmaWindowResized).
+ */
+let sizeWhenMoved: { width: number; height: number } | undefined;
+
+/** The Figma window's size in Figma's interface pixels. */
+function figmaWindowSize(size: FigmaWindow) {
+  const scale = interfaceScale(size.pixelRatio);
+  return { width: size.width / scale, height: size.height / scale };
+}
+
+/** After a Figma window resize, a window this close to its placement (interface pixels) stays where it is: a glide that short only looks like a wobble. */
+const STAY_WITHIN = 16;
+
+/** Where the window shows, in window space: where Figma reports it, plus half the Figma window's growth since the plugin last moved it. */
+function shownAt(): Vector {
+  const reported = figma.ui.getPosition().windowSpace;
+  if (!figmaWindow || !sizeWhenMoved) return reported;
+  const now = figmaWindowSize(figmaWindow);
+  return {
+    x: reported.x + (now.width - sizeWhenMoved.width) / 2,
+    y: reported.y + (now.height - sizeWhenMoved.height) / 2,
+  };
+}
+
+/**
+ * Waits until Figma's canvas stops changing (its size and place, e.g. while maximizing or
+ * going full screen, panels and canvas settle after the window): unchanged for
+ * CANVAS_SETTLE, checked every CANVAS_CHECK, at most CANVAS_WAIT_MAX.
+ */
+async function canvasSettled() {
+  const CANVAS_CHECK = 50;
+  const CANVAS_SETTLE = 200;
+  const CANVAS_WAIT_MAX = 2000;
+  const canvas = () => {
+    try {
+      const { bounds, zoom } = figma.viewport;
+      const { windowSpace, canvasSpace } = figma.ui.getPosition();
+      // Where the canvas is in the Figma window, and how big.
+      return JSON.stringify([windowSpace.x - (canvasSpace.x - bounds.x) * zoom, windowSpace.y - (canvasSpace.y - bounds.y) * zoom, bounds.width * zoom, bounds.height * zoom].map(Math.round));
+    } catch {
+      return '';
+    }
+  };
+  const start = Date.now();
+  let last = canvas();
+  let since = start;
+  while (Date.now() - start < CANVAS_WAIT_MAX) {
+    await sleep(CANVAS_CHECK);
+    const now = canvas();
+    if (now !== last) {
+      log('canvas still changing', { canvas: now });
+      last = now;
+      since = Date.now();
+    } else if (Date.now() - since >= CANVAS_SETTLE) return;
+  }
+}
+
+/**
+ * Glides the window back to its placement for its current height.
+ * - After the Figma window changed size (movedByFigma): from where it shows (see
+ *   figmaWindowResized). Stops any glide under way.
+ * - Otherwise unless the user moved it. Not used for height changes, which move the window in
+ *   the same step (windowResized); kept for other moves.
+ */
+async function backToPlacement({ movedByFigma = false } = {}) {
+  try {
+    if (!placement) return;
+    if (!movedByFigma && movedByUser()) {
+      placement = null;
+      return log('stays put: moved by the user', { placedAt });
+    }
+    const target = placementTarget();
+    if (!target) return;
+    const from = movedByFigma ? shownAt() : undefined;
+    if (movedByFigma) log('glide start (where it shows)', { from, sizeWhenMoved, target });
+    if (from && Math.abs(target.x - from.x) <= STAY_WITHIN && Math.abs(target.y - from.y) <= STAY_WITHIN) {
+      // Close enough: not moved, so Figma still reports the old position (and sizeWhenMoved stays).
+      ++lastMove;
+      placedAt = figma.ui.getPosition().windowSpace;
+      return log('stays: close enough to its placement', { from, target });
+    }
+    if (!(await glideTo(target, { from }))) return;
+    placedAt = figma.ui.getPosition().windowSpace;
+    log(`back to ${placement}${movedByFigma ? ' (Figma window resized)' : ''}`, { target });
+  } catch (error) {
+    console.warn("Couldn't move the plugin window", error);
+  }
+}
+
+/** The window's top left at its placement for its current height, in window space; null when unknown. */
+function placementTarget(): Vector | null {
+  if (placement === 'right') {
+    const scale = interfaceScale(figmaWindow?.pixelRatio);
+    const width = (figmaWindow?.width ?? 0) / scale;
+    const height = (figmaWindow?.height ?? 0) / scale;
+    if (width <= WIDTH || height <= 0) return null;
+    return { x: width - WIDTH - RIGHT_OFFSET, y: Math.max(0, (height - windowHeight) / 2) };
+  }
+  if (placement === 'center') {
+    // The canvas in window space, from where the window is in both spaces.
+    const { windowSpace, canvasSpace } = figma.ui.getPosition();
+    const { bounds, zoom } = figma.viewport;
+    const canvasLeft = windowSpace.x - (canvasSpace.x - bounds.x) * zoom;
+    const canvasTop = windowSpace.y - (canvasSpace.y - bounds.y) * zoom;
+    return {
+      x: canvasLeft + (bounds.width * zoom - WIDTH) / 2,
+      y: Math.max(canvasTop, canvasTop + (bounds.height * zoom - windowHeight) / 2),
+    };
+  }
+  return null;
 }
 
 /** Right after figma.showUI: remembers where the window opened, to notice when the user moves it. */
@@ -77,9 +277,10 @@ export function rememberLaunchPosition() {
 /** The Figma window's size, as the UI reports it once loaded. */
 export function rememberFigmaWindow(size: FigmaWindow | undefined) {
   figmaWindow = size;
+  if (size) sizeWhenMoved = figmaWindowSize(size);
 }
 
-/** How long the window glides to right-center, in ms, and how often it's moved meanwhile (about every screen frame). */
+/** How long the window glides to its placement, in ms, and how often it's moved meanwhile (about every screen frame). */
 const GLIDE_DURATION = 220; // the same as the UI's --motion-page
 const FRAME = 16;
 
@@ -125,21 +326,24 @@ export function rightCenterCover(): number {
  */
 export async function moveToRightCenter() {
   try {
-    if (movedByUser()) return log('right-center skipped: moved by the user', { placedAt });
-    const scale = interfaceScale(figmaWindow?.pixelRatio);
-    const width = (figmaWindow?.width ?? 0) / scale;
-    const height = (figmaWindow?.height ?? 0) / scale;
-    if (width <= WIDTH || height <= 0) return log('right-center skipped: Figma window size unknown', { figmaWindow });
-    const target = { x: width - WIDTH - RIGHT_OFFSET, y: Math.max(0, (height - MAX_HEIGHT) / 2) };
+    if (!placement || (!moving && movedByUser())) {
+      placement = null;
+      return log('right-center skipped: moved by the user', { placedAt });
+    }
+    placement = 'right';
+    if (!placementTarget()) return log('right-center skipped: Figma window size unknown', { figmaWindow });
     await sleep(SETTLE_TIME);
-    await animateTo(target);
-    log('glided right-center', { figmaWindow, scale, target });
+    const target = placementTarget();
+    if (!target || !(await glideTo(target))) return;
+    log('glided right-center', { figmaWindow, target });
     for (let tries = 1; tries <= MOVE_TRIES; tries++) {
       await sleep(SETTLE_TIME);
+      const now = placementTarget();
+      if (!now || moving) return; // a newer move took over
       const { windowSpace } = figma.ui.getPosition();
-      if (Math.abs(windowSpace.x - target.x) <= 1 && Math.abs(windowSpace.y - target.y) <= 1) break;
-      moveInWindowSpace(target);
-      log(`corrected right-center (try ${tries})`, { target });
+      if (Math.abs(windowSpace.x - now.x) <= 1 && Math.abs(windowSpace.y - now.y) <= 1) break;
+      moveInWindowSpace(now);
+      log(`corrected right-center (try ${tries})`, { target: now });
     }
     placedAt = figma.ui.getPosition().windowSpace;
   } catch (error) {
@@ -150,20 +354,31 @@ export async function moveToRightCenter() {
 /**
  * Glides the window from where it is to `target` (window space), on the UI's motion curve
  * (--motion-ease in ui.html): Figma can't animate a plugin window, so it's moved a little
- * every FRAME. With "reduce motion" on, it jumps there.
+ * every FRAME. With "reduce motion" on, it jumps there. Stops when a newer move starts;
+ * then false. `from`: where the window shows, if not where Figma reports it.
  */
-async function animateTo(target: Vector) {
-  const from = figma.ui.getPosition().windowSpace;
-  if (figmaWindow?.reduceMotion || (Math.abs(target.x - from.x) < 2 && Math.abs(target.y - from.y) < 2)) {
-    return moveInWindowSpace(target);
-  }
-  const start = Date.now();
-  for (;;) {
-    const progress = Math.min(1, (Date.now() - start) / GLIDE_DURATION);
-    const eased = ease(progress);
-    moveInWindowSpace({ x: from.x + (target.x - from.x) * eased, y: from.y + (target.y - from.y) * eased });
-    if (progress === 1) return;
-    await sleep(FRAME);
+async function glideTo(target: Vector, { from: startAt }: { from?: Vector } = {}): Promise<boolean> {
+  const id = ++lastMove;
+  moving = id;
+  try {
+    const from = startAt ?? figma.ui.getPosition().windowSpace;
+    if (figmaWindow?.reduceMotion || (Math.abs(target.x - from.x) < 2 && Math.abs(target.y - from.y) < 2)) {
+      moveInWindowSpace(target);
+      return true;
+    }
+    const start = Date.now();
+    for (;;) {
+      if (lastMove !== id) return false;
+      const progress = Math.min(1, (Date.now() - start) / GLIDE_DURATION);
+      const eased = ease(progress);
+      const step = { x: from.x + (target.x - from.x) * eased, y: from.y + (target.y - from.y) * eased };
+      moveInWindowSpace(step);
+      log(`glide frame ${Math.round(progress * 100)}%`, { step });
+      if (progress === 1) return true;
+      await sleep(FRAME);
+    }
+  } finally {
+    if (moving === id) moving = 0;
   }
 }
 
@@ -194,6 +409,7 @@ function moveInWindowSpace(target: Vector) {
     Math.round(canvasSpace.x + (target.x - windowSpace.x) / zoom),
     Math.round(canvasSpace.y + (target.y - windowSpace.y) / zoom),
   );
+  if (figmaWindow) sizeWhenMoved = figmaWindowSize(figmaWindow);
 }
 
 // Figma's Interface scale (e.g. 110%): window space is in its scaled pixels, while the UI

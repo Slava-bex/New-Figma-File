@@ -5,12 +5,14 @@
   "thumbnailTitleLabel": "Project name",
   "fields": [
     "githubIssueUrl",
+    "projectTeam",
     "products",
     "externalAccess"
   ],
   "requiredFields": [],
+  "collapsedFields": [],
   "fileName": "[Product] - [Project name]",
-  "mainDesignPage": "🚧  CONCEPT: [Project name]",
+  "mainDesignPage": "🚧  [Project name]",
   "pages": [
     {
       "name": "📷  Thumbnail",
@@ -33,7 +35,7 @@
       "name": "-"
     },
     {
-      "name": "🚧  CONCEPT: [Project name]",
+      "name": "🚧  [Project name]",
       "background": "#ECECEC"
     },
     {

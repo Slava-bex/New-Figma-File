@@ -13,9 +13,11 @@ Each JSON file in this folder is one template in the plugin's **File type** list
    - `templateName`: name in the File type list
    - `order`: position in the list
    - `thumbnailTitleLabel`: label of the name field, e.g. "Project name"
-   - `fields`: which other form fields to show
+   - `fields`: which other form fields to show: `description`, `contributors`, `githubIssueUrl`, `projectTeam` (the "Add me to the project team" switch, for covers with a Project Team), `products`, `externalAccess`
    - `requiredFields`: which of those must be filled in, e.g. `["products"]` for at least one product
+   - `collapsedFields`: which optional ones show collapsed behind their label (opened by clicking it, or by pre-fill filling them in), e.g. `["description", "products"]`. Only `description` and `products` can collapse; required ones are always open. The rest show open, with an "Optional" tag when not required.
    - `fileName`: the file name suggested after creating, e.g. `[Product] - [Project name]`. Placeholders: the `thumbnailTitleLabel` in brackets, and `[Product]` (only filled when exactly one product is selected). Empty ones are left out together with their separator.
+   - Page backgrounds: every template page gets #ECECEC, or #1E1E1E with **Dark background** on, whatever its `background`, on every run (not pages with content the plugin didn't place). The main design page's `background` only sets how the switch starts (dark: on) until the user's choice is remembered. FigJam templates keep their own.
    - `mainDesignPage`: the page that takes over the file's existing "Page 1", keeping its content. Leave it empty if the template has no main design page.
 6. Rebuild (`npm run build`, or let `npm run watch` pick it up) and reload the plugin.
 

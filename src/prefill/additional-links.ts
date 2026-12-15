@@ -14,9 +14,9 @@
 // main Link Container's link (the GitHub issue Create filled in, "Issue #1234"), it
 // gets the old link's title instead, e.g. "Guest portal UI expansion".
 
-import { setLink, setText } from '../../create/helpers';
-import { forgetComponentOf, GITHUB_LINK as PROJECT_LINK, variantValue, withLibraryTimeout } from '../../library';
-import { nameContains } from '../../name-matching';
+import { setLink, setText } from '../create/helpers';
+import { forgetComponentOf, GITHUB_LINK as PROJECT_LINK, variantValue, withLibraryTimeout } from '../library';
+import { nameContains } from '../name-matching';
 import { ADDITIONAL_LINKS_SLOT, LINKS_SLOT, PROJECT_INFO } from './components';
 import { loadFontsOf } from './fonts';
 import { findByKeyOrName, isVisibleWithin } from './sources';

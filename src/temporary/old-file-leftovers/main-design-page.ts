@@ -50,7 +50,7 @@ export interface Promotion {
 }
 
 /** The file's Ready for Dev / Specs and Playground pages with subpages (see the top of this file). */
-function oldDesignParents(pages: readonly PageNode[], nameOf: PageNamer) {
+export function oldDesignParents(pages: readonly PageNode[], nameOf: PageNamer) {
   const parentOf = fileGroups(pages, nameOf);
   const topLevel = pages.filter((page) => !page.isPageDivider && !parentOf.has(page));
   const subpagesOf = (page: PageNode) => pages.filter((p) => parentOf.get(p) === page);
@@ -60,7 +60,7 @@ function oldDesignParents(pages: readonly PageNode[], nameOf: PageNamer) {
   return { topLevel, subpagesOf, parents };
 }
 
-const isGenericName = (name: string) => GENERIC_SUBPAGE_NAMES.some((generic) => namesMatch(name, generic));
+export const isGenericName = (name: string) => GENERIC_SUBPAGE_NAMES.some((generic) => namesMatch(name, generic));
 
 /**
  * The subpages of the file's Ready for Dev / Specs and Playground pages that look like

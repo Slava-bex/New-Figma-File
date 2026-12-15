@@ -7,6 +7,11 @@ Figma plugin that sets up a new design file (pages, thumbnail) based off a chose
 3. Pick a template and fill in the details. Click **Create file structure**.
 
 
+## Dark background
+
+The **Dark background** switch at the bottom of the form gives the template's pages a dark background (#1E1E1E) instead of a light one (#ECECEC), the thumbnail page included, also when you run the plugin again. Pages with content of your own keep their background. Your choice is remembered for your next files. Until you've made one, it starts as the template suggests: on for templates with a dark main design page.
+
+
 ## Safe to run on existing files
 
 - Plugin saves a named backup to the file's version history before applying any changes.

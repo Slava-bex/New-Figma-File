@@ -6,7 +6,7 @@
 // 3. The first name plus the start or initials of the last name: "Tom B" → Tom Brouwer.
 // Capitals, spaces, punctuation and accents don't count ("Daniel" is Daniël).
 
-import { nameForMatching } from '../../name-matching';
+import { nameForMatching } from '../name-matching';
 import { PREFERRED_NAMES } from './preferred-names';
 
 /** A name for comparing: letters and numbers only, without capitals or accents ("Daniël" → "daniel"). */

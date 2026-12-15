@@ -5,10 +5,12 @@
   "thumbnailTitleLabel": "Project name",
   "fields": [
     "githubIssueUrl",
+    "projectTeam",
     "products",
     "externalAccess"
   ],
   "requiredFields": [],
+  "collapsedFields": [],
   "fileName": "[Product] - [Project name] hand-off",
   "mainDesignPage": "💻  Design",
   "pages": [

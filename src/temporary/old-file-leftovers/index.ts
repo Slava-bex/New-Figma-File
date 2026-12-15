@@ -32,6 +32,7 @@ import { userContentOn } from './untouched-pages';
 import { debugLog } from '../../debug-log';
 
 export { findPromotion, ownMainPageCandidates } from './main-design-page';
+export { userContentOn } from './untouched-pages';
 
 /** The names of the pages that are removed when untouched. */
 const LEFTOVER_NAMES = [...LEFTOVER_PAGE_NAMES, ...READY_FOR_DEV_NAMES];

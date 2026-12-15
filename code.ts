@@ -11,14 +11,15 @@ import {
 import { createFile } from './src/create';
 import { checkCleanUp, cleanUpFile, worthCleaningUp } from './src/create/clean-up'; // TEMPORARY: clean-up-button
 import { movedLinePage } from './src/create/page-structure'; // TEMPORARY: clean-up-button
-import { ownMainPagesBeforeCreate, promotionBeforeCreate } from './src/create/clean-up'; // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
+import { ownMainPagesBeforeCreate, promotionBeforeCreate, userContentBeforeCreate } from './src/create/clean-up'; // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
 import { unavailableFields } from './src/availability';
-import { fillProjectInfo, fillStatusFromOldCover, readOldCoverValues, watchOldCover } from './src/experimental/prefill-from-old-cover'; // EXPERIMENTAL: prefill-from-old-cover
+import { fillProjectInfo, fillStatusFromOldCover, isNewFile, readOldCoverValues, watchOldCover } from './src/prefill';
 import { sanitize } from './src/sanitize';
 import { fileNameFor } from './src/placeholders';
 import { checkTemplates, findTemplate, templateSummaries } from './src/templates';
 import type { FileType, FormField, NewFileData } from './src/types';
 import { DISPLAY_VERSION, PLUGIN_NAME } from './src/version';
+import { loadDarkMode, saveDarkMode } from './src/dark-mode';
 import {
   debugWindowPosition,
   type FigmaWindow,
@@ -28,6 +29,9 @@ import {
   moveToRightCenter,
   rememberFigmaWindow,
   rememberLaunchPosition,
+  windowResized,
+  figmaWindowResized,
+  figmaWindowChanging,
   rightCenterCover,
   centerPosition,
   WIDTH,
@@ -35,15 +39,18 @@ import {
 } from './src/window-position';
 import { debugLog, enableDebugLog } from './src/debug-log';
 import { letUiUpdate, progress, progressDone, requestStop, startOperation, StoppedError } from './src/progress';
+import { addWebsiteTemplate, isWebsiteCleanup, websiteAfterCreate, websiteCleanupId, websiteFileName, websiteValues } from './src/temporary/website-cleanup'; // TEMPORARY: website-cleanup
 
 type UIMessage =
   | { type: 'ready'; figmaWindow?: FigmaWindow }
   | { type: 'create-file'; data: NewFileData; thumbnailChanged?: boolean }
   | { type: 'open-url'; url: string }
   | { type: 'resize'; height: number }
+  | { type: 'figma-window'; figmaWindow: FigmaWindow }
+  | { type: 'figma-window-changing' }
   | { type: 'debug-clear-contributor' }
   | { type: 'debug-file-name'; data: NewFileData }
-  | { type: 'fill-project-info' } // EXPERIMENTAL: prefill-from-old-cover
+  | { type: 'fill-project-info' }
   | { type: 'clean-up'; data: NewFileData; check: boolean } // TEMPORARY: clean-up-button
   | { type: 'capture-file' }
   | { type: 'stop' } // the overlay's Stop: the main operation stops at its next step
@@ -66,18 +73,16 @@ const DEBUG_TO_CONSOLE = false;
 
 // Logs where the plugin window is placed (see src/window-position.ts) to the console.
 // Turn off before publishing.
-const DEBUG_WINDOW_POSITION = false;
+const DEBUG_WINDOW_POSITION = true;
 
-// EXPERIMENTAL: prefill-from-old-cover (start)
-// For files with an old cover (Figma and FigJam): pre-fills the form from the old cover, and
-// after Create, fills the new cover's Project Info from the old one: its Project Team and additional links (reported on
-// the done page). See src/experimental/prefill-from-old-cover (also for how to remove it).
-const PREFILL_FROM_OLD_COVER = true;
-// Only with PREFILL_FROM_OLD_COVER: shows a "Pre-fill debug" box on the form (what was read
+// Pre-fill (src/prefill): for files with an old cover (Figma and FigJam), the form is pre-filled
+// from it, and after Create the new cover's Project Info is filled from it (its Project Team and
+// additional links, reported on the done page), and with "Add me to the project team" ticked, you go
+// in the team that offers you.
+// DEBUG_PREFILL shows a "Pre-fill debug" box on the form (what was read
 // from the old cover, and what the form did with it), and a "Fill project info" box to
 // run the team filling by hand, with its report in that box. Turn off before publishing.
 const DEBUG_PREFILL = false;
-// EXPERIMENTAL: prefill-from-old-cover (end)
 
 // TEMPORARY: clean-up-button (start)
 // Clean up: only the clean-up of the existing pages for the selected template, without
@@ -95,6 +100,17 @@ const DEBUG_PREFILL = false;
 const CLEAN_UP_BOX_ON_DONE = false;
 const CLEAN_UP_BOX_ON_FORM = false;
 const CLEAN_UP_AFTER_CREATE = true;
+// TEMPORARY: clean-up-button (end)
+
+// TEMPORARY: website-cleanup (start)
+// Adds the "Website (TEMP)" template, to standardise the old bookingexperts.com website
+// design files: Blank, plus a website title and address, the old pages tidied or removed,
+// and a Check of that above Create (see src/temporary/website-cleanup). Figma only.
+// Off: the campaign is done. Kept for reference, ready to be removed (see the folder's index.ts).
+const EXPERIMENTAL_WEBSITE_CLEANUP = false;
+if (EXPERIMENTAL_WEBSITE_CLEANUP) addWebsiteTemplate();
+// TEMPORARY: website-cleanup (end)
+// TEMPORARY: clean-up-button (start)
 
 /**
  * The Clean up box's Check (changes nothing) or Clean up, as report lines. Never throws:
@@ -138,7 +154,6 @@ async function sendDebug(extra: Record<string, unknown> = {}) {
 if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
   const editor = figma.editorType;
   const capture = CAPTURE && editor === 'figma';
-  const prefillFromOldCover = PREFILL_FROM_OLD_COVER; // EXPERIMENTAL: prefill-from-old-cover
   // TEMPORARY: clean-up-button (start)
   // Decided on launch; the file is only looked at when any flag is on.
   const worthCleaningUpHere = (CLEAN_UP_BOX_ON_DONE || CLEAN_UP_BOX_ON_FORM || CLEAN_UP_AFTER_CREATE) && editor === 'figma' && worthCleaningUp();
@@ -179,8 +194,8 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
 
   // Per template, the form fields it can't fill (see src/availability.ts).
   let unavailable: Record<FileType, FormField[]> = {};
-  let watchingOldCover = false; // EXPERIMENTAL: prefill-from-old-cover (the UI is told about old covers already)
-  let createdOnce = false; // EXPERIMENTAL: prefill-from-old-cover (no pre-filling from the old cover after Create)
+  let watchingOldCover = false; // the UI is told about old covers already
+  let createdOnce = false; // no pre-filling from the old cover after Create
 
   figma.ui.onmessage = async (msg: UIMessage) => {
     // The UI asks for its initial values once its script has loaded.
@@ -190,6 +205,7 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
       figma.ui.postMessage({
         type: 'init',
         contributors,
+        darkMode: await loadDarkMode(), // the remembered "Dark background", or null (then the template suggests it)
         // The File type list and each template's form heading, thumbnail title label and fields.
         templates: templateSummaries(editor),
         editor, // "figjam": the UI skips the File type list and opens the form
@@ -197,21 +213,21 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
         features: {
           capture,
           debug: DEBUG,
-          projectInfoBox: prefillFromOldCover && DEBUG_PREFILL, // EXPERIMENTAL: prefill-from-old-cover
-          debugPrefill: prefillFromOldCover && DEBUG_PREFILL, // EXPERIMENTAL: prefill-from-old-cover
+          projectInfoBox: DEBUG_PREFILL,
+          debugPrefill: DEBUG_PREFILL,
           cleanUpBoxOnDone, // TEMPORARY: clean-up-button
           cleanUpBoxOnForm, // TEMPORARY: clean-up-button
+          websiteCleanup: websiteCleanupId(), // TEMPORARY: website-cleanup
         },
         // The UI animates the window height within these bounds.
         window: { min: MIN_HEIGHT, max: MAX_HEIGHT },
       });
-      // EXPERIMENTAL: prefill-from-old-cover (start)
       // On open, and whenever that changes: whether the file has an "OLD Thumbnail"
       // section on its thumbnail page (the File type step then shows "Fill project
       // info"), and, until the first Create, the old cover's values to pre-fill the form
       // with (also from an old file Create hasn't cleaned up yet, and again when the
       // thumbnail page's layers change; the UI only fills fields the user hasn't edited).
-      if (prefillFromOldCover && !watchingOldCover) {
+      if (!watchingOldCover) {
         watchingOldCover = true;
         watchOldCover(async ({ found, foundChanged }) => {
           if (foundChanged) figma.ui.postMessage({ type: 'old-cover', found });
@@ -221,10 +237,12 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
           const started = Date.now();
           const values = await readOldCoverValues(DEBUG_PREFILL).catch(() => ({}));
           debugLog(`Pre-fill: read the old cover in ${Date.now() - started} ms`);
-          figma.ui.postMessage({ type: 'old-cover-values', values });
+          if (websiteCleanupId()) Object.assign(values, { website: websiteValues(values) }); // TEMPORARY: website-cleanup (the Website (TEMP) form's values)
+          // A new file (no layers anywhere): "Add me to the project team" starts ticked.
+          const newFile = await isNewFile().catch(() => false);
+          figma.ui.postMessage({ type: 'old-cover-values', values, newFile });
         });
       }
-      // EXPERIMENTAL: prefill-from-old-cover (end)
       await sendDebug({ prefill: contributors });
       // Afterwards, so loading the library components doesn't delay the form: which
       // fields each template can't fill (the form disables them).
@@ -266,9 +284,8 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
       return;
     }
 
-    // EXPERIMENTAL: prefill-from-old-cover (start)
     // Never stops the plugin; everything goes into the box's report.
-    if (msg.type === 'fill-project-info' && prefillFromOldCover) {
+    if (msg.type === 'fill-project-info') {
       let lines: string[];
       startOperation();
       progress('Filling project info');
@@ -284,7 +301,19 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
       figma.ui.postMessage({ type: 'project-info-result', lines });
       return;
     }
-    // EXPERIMENTAL: prefill-from-old-cover (end)
+
+    // TEMPORARY: website-cleanup (start)
+    // The Website (TEMP) form's Check box: what Create's clean-up would do, also in files
+    // without old plugin leftovers. Changes nothing.
+    if (msg.type === 'clean-up' && msg.check && isWebsiteCleanup(msg.data.fileType)) {
+      const data = sanitize(msg.data, unavailable[msg.data.fileType] ?? [], { complete: false });
+      startOperation();
+      progress('Checking existing pages');
+      const lines = await cleanUpReport(true, data).finally(() => progressDone());
+      figma.ui.postMessage({ type: 'clean-up-result', check: true, lines });
+      return;
+    }
+    // TEMPORARY: website-cleanup (end)
 
     // TEMPORARY: clean-up-button (start)
     // The Clean up box: Check (changes nothing) or Clean up. The report gets everything;
@@ -306,6 +335,12 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
       return;
     }
 
+    // TEMPORARY: website-cleanup (start)
+    if (msg.type === 'debug-file-name' && DEBUG && isWebsiteCleanup(msg.data.fileType)) {
+      figma.ui.postMessage({ type: 'debug-file-name', fileName: websiteFileName(msg.data.name) });
+      return;
+    }
+    // TEMPORARY: website-cleanup (end)
     // The file name the form would get right now, from the same code Create uses.
     if (msg.type === 'debug-file-name' && DEBUG) {
       const template = findTemplate(msg.data.fileType);
@@ -314,9 +349,22 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
       return;
     }
 
+    // The Figma window changed size: the plugin window goes back to its placement in it.
+    if (msg.type === 'figma-window') {
+      figmaWindowResized(msg.figmaWindow);
+      return;
+    }
+    if (msg.type === 'figma-window-changing') {
+      figmaWindowChanging();
+      return;
+    }
+
     if (msg.type === 'resize') {
       const height = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.ceil(msg.height)));
       figma.ui.resize(WIDTH, height);
+      // Back to its placement for the new height (Figma keeps the top left): the first height
+      // right away, before the window appears; later ones once the height settles.
+      windowResized(height, { now: !windowShown });
       showWindow(); // the first height: the window appears
       return;
     }
@@ -327,7 +375,7 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
     }
 
     if (msg.type === 'create-file') {
-      createdOnce = true; // EXPERIMENTAL: prefill-from-old-cover
+      createdOnce = true;
       const fail = (message: string) => {
         figma.notify(message, { error: true });
         figma.ui.postMessage({ type: 'create-failed' });
@@ -338,11 +386,14 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
 
       // Saved on Create even if building the file fails afterwards.
       const saveResult = await saveContributorName(data.contributors);
+      if (data.darkMode !== undefined) await saveDarkMode(data.darkMode);
       await sendDebug({ lastSave: saveResult });
 
       startOperation();
       try {
-        if (cleanUpAfterCreate) progress('Checking existing pages'); // TEMPORARY: clean-up-button
+        const cleanUpRun = { afterCreate: cleanUpAfterCreate }; // TEMPORARY: clean-up-button
+        if (isWebsiteCleanup(data.fileType)) cleanUpRun.afterCreate = true; // TEMPORARY: website-cleanup (also in files without leftovers)
+        if (cleanUpRun.afterCreate) progress('Checking existing pages'); // TEMPORARY: clean-up-button
         const result = await createFile(data, {
           onZoomed: () => void moveToRightCenter(),
           // The zoom keeps the result clear of where the window then goes (nothing if it stays put).
@@ -352,22 +403,25 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
           thumbnailChanged: !!msg.thumbnailChanged,
           // An old Ready for Dev or Playground subpage becomes the main design page first, so // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
           // Create doesn't make a new one (its parent is then removed by the Clean up after Create). // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
-          renameFirst: (cleanUpAfterCreate && (await promotionBeforeCreate(data))) || undefined, // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
-          // With several such subpages named by the user, none is promoted, and no empty main design page is added. // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
-          skipMainPage: (cleanUpAfterCreate && (await ownMainPagesBeforeCreate(data))) || undefined, // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
+          renameFirst: (cleanUpRun.afterCreate && (await promotionBeforeCreate(data))) || undefined, // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
+          // With such a subpage named by the user that isn't promoted, no empty main design page is added. // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
+          skipMainPage: (cleanUpRun.afterCreate && (await ownMainPagesBeforeCreate(data))) || undefined, // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
+          // The old plugin's untouched placeholders don't make a page one of the file's own design pages. // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
+          hasUserContent: (cleanUpRun.afterCreate && userContentBeforeCreate) || undefined, // TEMPORARY: clean-up-button, TEMPORARY: old-file-leftovers
         });
         // TEMPORARY: clean-up-button (start)
         // Then Clean up, as if its button was clicked (also removing old plugin leftovers).
         // What it did joins Create's own clean-up actions on the done page (the Clean up
         // box only shows its own runs). It saves its own backup first ("Before clean-up"),
         // so it can be undone apart from Create. A page it removes isn't reported as moved by Create too.
-        if (cleanUpAfterCreate) {
+        if (cleanUpRun.afterCreate) {
           const { lines, removedPages } = await runCleanUpAfterCreate(data);
           const movedThenRemoved = (line: string) => removedPages.includes(movedLinePage(line)?.trim() ?? '');
           result.cleanup = [...result.cleanup.filter((line) => !movedThenRemoved(line)), ...lines];
           if (lines.length) result.changed = true;
         }
         // TEMPORARY: clean-up-button (end)
+        if (isWebsiteCleanup(data.fileType)) result.fileName = websiteFileName(data.name); // TEMPORARY: website-cleanup
         const { fileName, changed, skipped, warnings, cleanup, backedUp } = result;
         if (cleanup.length) debugLog(`Clean-up actions:\n${cleanup.join('\n')}`);
         if (warnings.length) console.warn(`Template warnings:\n${warnings.join('\n')}`);
@@ -376,25 +430,33 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
         // (Figma and FigJam alike).
         const named = figma.root.name.trim() === fileName;
         figma.ui.postMessage({ type: 'created', fileName: named ? null : fileName, changed, skipped, warnings, cleanup, backedUp });
-        // EXPERIMENTAL: prefill-from-old-cover (start)
-        // Then fills the new cover's Project Info (team, additional links) from the old cover, without holding up
-        // the done page, and sets an old status on the new thumbnail ("Paused" → On-Hold); what they did is added
-        // to the done page (nothing if there was nothing to do).
-        if (prefillFromOldCover) {
+        // Then fills the new cover's Project Info (team, additional links) from the old cover (and with "Add me to
+        // the project team" ticked, you, in the team that offers you), without holding up the done page, and sets an old status on the new
+        // thumbnail ("Paused" → On-Hold); what they did is added to the done page (nothing if there was nothing to do).
+        {
           const status = fillStatusFromOldCover().catch((error) => {
             console.warn("Couldn't set the thumbnail's status", error);
             return [];
           });
-          const projectInfo = fillProjectInfo({ auto: true }).catch((error) => {
+          const projectInfo = fillProjectInfo({ auto: true, addMe: data.addMeToTeam }).catch((error) => {
             console.warn("Couldn't fill the project info", error);
             return [];
           });
-          void Promise.all([status, projectInfo]).then((results) => {
+          const steps: Promise<string[]>[] = [status, projectInfo];
+          // TEMPORARY: website-cleanup (start)
+          // After the old status (its Deprecated wins over "Paused" → On-Hold).
+          if (isWebsiteCleanup(data.fileType)) {
+            steps.push(status.then(() => websiteAfterCreate(data)).catch((error) => {
+              console.warn("Couldn't finish the website file", error);
+              return [];
+            }));
+          }
+          // TEMPORARY: website-cleanup (end)
+          void Promise.all(steps).then((results) => {
             const lines = results.flat();
             if (lines.length) figma.ui.postMessage({ type: 'project-info-auto', lines });
           });
         }
-        // EXPERIMENTAL: prefill-from-old-cover (end)
       } catch (error) {
         // Stopped from the overlay: Create rolled back its changes (see onProgress in src/create).
         if (error instanceof StoppedError) {
