@@ -23,6 +23,7 @@ import { loadDarkMode, saveDarkMode } from './src/dark-mode';
 import {
   debugWindowPosition,
   type FigmaWindow,
+  type PointerFrame,
   INITIAL_HEIGHT,
   MIN_HEIGHT,
   moveToRightCenter,
@@ -33,6 +34,9 @@ import {
   figmaWindowChanging,
   maxWindowHeight,
   windowDebugInfo,
+  calibrateTopFollow,
+  setAnimateRepositionAfterYResize,
+  setRepositionAfterResize,
   rightCenterCover,
   centerPosition,
   WIDTH,
@@ -49,7 +53,10 @@ type UIMessage =
   | { type: 'resize'; height: number }
   | { type: 'figma-window'; figmaWindow: FigmaWindow }
   | { type: 'figma-window-changing' }
-  | { type: 'window-debug-tick'; figmaWindow: FigmaWindow; contentHeight: number }
+  | { type: 'window-debug-tick'; figmaWindow: FigmaWindow; contentHeight: number; frame?: PointerFrame }
+  | { type: 'window-debug-reposition'; on: boolean }
+  | { type: 'window-debug-animate-y'; on: boolean }
+  | { type: 'window-debug-top-follow'; value: number }
   | { type: 'ui-height'; innerHeight: number; asked: number | null; [key: string]: unknown }
   | { type: 'debug-clear-contributor' }
   | { type: 'debug-file-name'; data: NewFileData }
@@ -76,7 +83,7 @@ const DEBUG_TO_CONSOLE = false;
 
 // Logs where the plugin window is placed (see src/window-position.ts) to the console.
 // Turn off before publishing.
-const DEBUG_WINDOW_POSITION = true;
+const DEBUG_WINDOW_POSITION = false;
 
 // Pre-fill (src/prefill): for files with an old cover (Figma and FigJam), the form is pre-filled
 // from it, and after Create the new cover's Project Info is filled from it (its Project Team and
@@ -360,7 +367,19 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
     }
     if (msg.type === 'window-debug-tick') {
       if (DEBUG_WINDOW_POSITION)
-        figma.ui.postMessage({ type: 'window-debug', rows: windowDebugInfo(msg.figmaWindow, msg.contentHeight) });
+        figma.ui.postMessage({ type: 'window-debug', rows: windowDebugInfo(msg.figmaWindow, msg.contentHeight, msg.frame) });
+      return;
+    }
+    if (msg.type === 'window-debug-top-follow') {
+      if (DEBUG_WINDOW_POSITION) calibrateTopFollow(msg.value);
+      return;
+    }
+    if (msg.type === 'window-debug-animate-y') {
+      if (DEBUG_WINDOW_POSITION) setAnimateRepositionAfterYResize(msg.on);
+      return;
+    }
+    if (msg.type === 'window-debug-reposition') {
+      if (DEBUG_WINDOW_POSITION) setRepositionAfterResize(msg.on);
       return;
     }
     if (msg.type === 'ui-height') {

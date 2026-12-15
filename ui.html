@@ -517,6 +517,15 @@
       white-space: nowrap;
     }
     #window-debug-rows dt { color: var(--figma-color-text-secondary); }
+    .window-debug-calibrate { display: flex; gap: var(--spacer-3); font: 10px/1.4 ui-monospace, Menlo, monospace; }
+    .window-debug-calibrate input {
+      width: 4em;
+      font: inherit;
+      color: var(--figma-color-text);
+      background: var(--figma-color-bg-secondary);
+      border: 1px solid var(--figma-color-border);
+      border-radius: 2px;
+    }
     #window-debug-rows dd { margin: 0; overflow: hidden; text-overflow: ellipsis; }
     .dev-panel-header {
       display: flex;
@@ -639,6 +648,11 @@
       <aside class="dev-panel" id="window-debug" hidden>
         <strong>Window debug</strong>
         <dl id="window-debug-rows"></dl>
+        <fig-switch id="window-debug-reposition" label="Reposition after Figma resize" checked></fig-switch>
+        <fig-switch id="window-debug-animate-y" label="Animate reposition after Figma Y-resize" checked></fig-switch>
+        <div class="window-debug-calibrate">
+          <label>Top follow <input type="number" id="window-debug-top-follow" value="0.5" min="0" max="1" step="0.05"></label>
+        </div>
       </aside>
 
       <!-- Name (always shown; label depends on the template) -->
@@ -1713,6 +1727,16 @@
     // Set when a template's form opens: the remembered choice, or else what the template
     // suggests (its main design page's background). Never after the user switched it themselves.
     let rememberedDarkMode = null; // from 'init'
+    // DEBUG_WINDOW_POSITION: to see what Figma does on its own after a Figma window resize.
+    $('#window-debug-top-follow').addEventListener('input', (event) =>
+      post({ type: 'window-debug-top-follow', value: Number(event.currentTarget.value) }),
+    );
+    $('#window-debug-animate-y').addEventListener('change', (event) =>
+      post({ type: 'window-debug-animate-y', on: event.currentTarget.checked }),
+    );
+    $('#window-debug-reposition').addEventListener('change', (event) =>
+      post({ type: 'window-debug-reposition', on: event.currentTarget.checked }),
+    );
     const darkModeSwitch = $('#dark-mode');
     darkModeSwitch.addEventListener('change', () => editedByUser.add('dark-mode'));
     function applyDarkMode(type) {
@@ -1990,15 +2014,18 @@
         fitWindow();
       }
       if (msg?.type === 'window-debug') {
-        $('#window-debug-rows').replaceChildren(
-          ...msg.rows.flatMap(([label, value]) => {
-            const dt = document.createElement('dt');
-            const dd = document.createElement('dd');
-            dt.textContent = label;
-            dd.textContent = value;
-            return [dt, dd];
-          }),
-        );
+        // Updated in place, only what changed, so text in it stays selectable.
+        const list = $('#window-debug-rows');
+        msg.rows.forEach(([label, value], i) => {
+          let dt = list.children[i * 2];
+          let dd = list.children[i * 2 + 1];
+          if (!dt) {
+            dt = list.appendChild(document.createElement('dt'));
+            dd = list.appendChild(document.createElement('dd'));
+          }
+          if (dt.textContent !== label) dt.textContent = label;
+          if (dd.textContent !== value) dd.textContent = value;
+        });
       }
       if (msg?.type === 'debug-file-name') $('#debug-file-name').textContent = msg.fileName || '—';
       // Initial values from the plugin (e.g. the remembered contributor name).
@@ -2049,7 +2076,7 @@
     });
     // outerWidth/outerHeight: the Figma window's size (the top-level window's, even from
     // this iframe), which the plugin places its window against.
-    const measureFigmaWindow = () => ({ width: window.outerWidth, height: window.outerHeight, pixelRatio: window.devicePixelRatio });
+    const measureFigmaWindow = () => ({ width: window.outerWidth, height: window.outerHeight, screenY: window.screenY, pixelRatio: window.devicePixelRatio });
     post({ type: 'ready', figmaWindow: { ...measureFigmaWindow(), reduceMotion: matchMedia('(prefers-reduced-motion: reduce)').matches } });
     // This iframe isn't told when the Figma window changes size, so it checks a few times a
     // second (three numbers, cheap). Once a new size stays the same for FIGMA_WINDOW_SETTLE
@@ -2062,10 +2089,37 @@
     let pendingSince = Date.now();
     // DEBUG_WINDOW_POSITION: the form's window debug box asks for the measurements on every check.
     let windowDebugEnabled = false;
+    // Where the plugin window really is (Figma doesn't say after a Figma window resize), from the
+    // pointer over it: its screen position minus its position in the window gives the window's
+    // top left relative to the Figma window's. Screen and window pixels differ by a scale, taken
+    // from two pointer positions at least 80 px apart (snapped to a common scale).
+    let pointerFrame;
+    let pointerAnchor = null;
+    let pointerScale = null;
+    const COMMON_SCALES = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.2, 2.5, 3];
+    window.addEventListener('pointermove', (e) => {
+      if (!windowDebugEnabled) return;
+      if (!pointerAnchor) pointerAnchor = e;
+      const dx = e.clientX - pointerAnchor.clientX;
+      const dy = e.clientY - pointerAnchor.clientY;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) >= 80) {
+        const measured = Math.abs(dx) >= Math.abs(dy) ? (e.screenX - pointerAnchor.screenX) / dx : (e.screenY - pointerAnchor.screenY) / dy;
+        pointerScale = COMMON_SCALES.reduce((a, b) => (Math.abs(b - measured) < Math.abs(a - measured) ? b : a));
+        pointerAnchor = e;
+      }
+      if (!pointerScale) return;
+      pointerFrame = {
+        x: (e.screenX - window.screenX) / pointerScale - e.clientX,
+        y: (e.screenY - window.screenY) / pointerScale - e.clientY,
+        at: Date.now(),
+        figmaWindow: measureFigmaWindow(),
+      };
+    });
+    window.addEventListener('pointerleave', () => (pointerAnchor = null));
     setInterval(() => {
       const size = measureFigmaWindow();
       if (windowDebugEnabled && !$('#step-details').hidden)
-        post({ type: 'window-debug-tick', figmaWindow: size, contentHeight: window.innerHeight });
+        post({ type: 'window-debug-tick', figmaWindow: size, contentHeight: window.innerHeight, frame: pointerFrame });
       const key = JSON.stringify(size);
       if (key !== pendingFigmaWindow) {
         // It started changing (again): the plugin stops moving its window until it settles.

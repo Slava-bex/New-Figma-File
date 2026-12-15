@@ -29,11 +29,18 @@ export const WINDOW_SHOW_FALLBACK = 1000;
  * Figma keeps a plugin window, title bar included, between the top of the canvas and above its
  * toolbar at the bottom; it squeezes a window that doesn't fit, and moves it to its default place
  * once it can't fit at all. So the window is never taller than that room, less ROOM_MARGIN below.
- * Measured (UI3): window space positions are the title bar's top, and the content gets 88 px less
- * than the room (title bar and toolbar together).
+ * Calibrated on screen (UI3): window space positions are the title
+ * bar's top; the toolbar's top is 60 px above the canvas's bottom.
  */
 const TITLE_BAR = 40;
-const TOOLBAR = 48;
+const TOOLBAR = 60;
+
+/** DEBUG_WINDOW_POSITION: sets TOP_FOLLOW from the window debug box (to calibrate it on screen). */
+export function calibrateTopFollow(value: number) {
+  if (!Number.isFinite(value) || value < 0 || value > 1) return;
+  TOP_FOLLOW = value;
+  log(`calibrated top follow: ${value}`);
+}
 const ROOM_MARGIN = 8;
 
 /** The canvas in window space: its top, and its bottom less the toolbar, title bar and ROOM_MARGIN (the lowest top for a window of no height). */
@@ -51,6 +58,8 @@ const RIGHT_OFFSET = 20;
 export interface FigmaWindow {
   width: number;
   height: number;
+  /** Where its top edge is on the screen, in the same pixels as its size (to tell how far a resize moved it). */
+  screenY?: number;
   pixelRatio?: number;
   /** The system's "reduce motion" setting: then the window jumps instead of gliding. */
   reduceMotion?: boolean;
@@ -146,14 +155,23 @@ export function windowResized(height: number, { now = false } = {}) {
 export function figmaWindowResized(size: FigmaWindow) {
   const before = figmaWindow;
   figmaWindow = { ...figmaWindow, ...size };
+  if (resizing) resizing = { ...resizing, endedAt: Date.now(), to: figmaWindowSize(figmaWindow) };
   log('Figma window changed (reported by the UI)', { before, figmaWindow, placement, placedAt, windowHeight, max: maxWindowHeight() });
-  if (before && before.width === size.width && before.height === size.height) return void (figmaMoving = false);
+  if (before && before.width === size.width && before.height === size.height) {
+    // Only moved: the window moved along with it, so that's not a top edge move (see shownAt).
+    if (sizeWhenMoved) sizeWhenMoved = { ...sizeWhenMoved, top: figmaWindowSize(figmaWindow).top - (figmaWindowSize(before).top - sizeWhenMoved.top) };
+    return void (figmaMoving = false);
+  }
   if (!placement) return void (figmaMoving = false);
   if (resizeTimer !== undefined) clearTimeout(resizeTimer);
   const id = ++figmaResize;
   void canvasSettled().then(() => {
     log(id === figmaResize ? 'canvas settled' : 'canvas settled (superseded)', { target: placementTarget() });
     if (id !== figmaResize) return;
+    if (!repositionAfterResize) {
+      figmaMoving = false;
+      return log('not repositioned: "Reposition after Figma resize" is off');
+    }
     fitInRoom();
     void backToPlacement({ movedByFigma: true }).finally(() => {
       if (id === figmaResize) figmaMoving = false;
@@ -168,9 +186,31 @@ export function figmaWindowResized(size: FigmaWindow) {
  */
 export function figmaWindowChanging() {
   figmaMoving = true;
+  resizing = { startedAt: Date.now(), from: figmaWindow ? figmaWindowSize(figmaWindow) : undefined };
   ++figmaResize; // a resize still waiting for the canvas doesn't move the window
   if (moving) ++lastMove; // stops a glide under way
   log('Figma window changing: holding still');
+}
+
+/**
+ * DEBUG_WINDOW_POSITION switch "Animate reposition after Figma Y-resize" (on by default): off,
+ * the window jumps back after the Figma window's height changed instead of gliding (the glide's
+ * start is calculated, with TOP_FOLLOW; a jump avoids a wrong start showing).
+ */
+let animateRepositionAfterYResize = true;
+export function setAnimateRepositionAfterYResize(on: boolean) {
+  animateRepositionAfterYResize = on;
+  log(`animate reposition after Figma Y-resize: ${on ? 'on' : 'off'}`);
+}
+
+/**
+ * DEBUG_WINDOW_POSITION switch "Reposition after Figma resize" (on by default): off, the window
+ * isn't moved (nor fitted in) after a Figma window resize, to see what Figma does on its own.
+ */
+let repositionAfterResize = true;
+export function setRepositionAfterResize(on: boolean) {
+  repositionAfterResize = on;
+  log(`reposition after Figma resize: ${on ? 'on' : 'off'}`);
 }
 
 /** From the Figma window starting to change until the window is back at its placement (see windowResized). */
@@ -184,25 +224,40 @@ let figmaResize = 0;
  * where it reports it. After the Figma window changed size since, it shows elsewhere (see
  * figmaWindowResized).
  */
-let sizeWhenMoved: { width: number; height: number } | undefined;
+let sizeWhenMoved: { width: number; height: number; top: number } | undefined;
 
 /** The Figma window's size in Figma's interface pixels. */
 function figmaWindowSize(size: FigmaWindow) {
   const scale = interfaceScale(size.pixelRatio);
-  return { width: size.width / scale, height: size.height / scale };
+  return { width: size.width / scale, height: size.height / scale, top: (size.screenY ?? 0) / scale };
 }
+
+/**
+ * How much of its top edge's move a resize moves the window along on the screen (dragging the
+ * top edge, maximizing): 1 fully (it keeps its distance from the Figma window's top), 0 not at
+ * all (it stays put on the screen). Calibrated on screen (the window debug box): about half.
+ */
+let TOP_FOLLOW = 0.5;
 
 /** After a Figma window resize, a window this close to its placement (interface pixels) jumps there: a glide that short only looks like a wobble. */
 const STAY_WITHIN = 16;
 
-/** Where the window shows, in window space: where Figma reports it, plus half the Figma window's growth since the plugin last moved it. */
+/**
+ * Where the window shows, in window space, after the Figma window changed size since the plugin
+ * last moved it (Figma keeps reporting the old position). Measured (the debug box's hover
+ * measurement): horizontally, half the Figma window's growth further (the same distance from its
+ * center); vertically, it stays the same distance from the Figma window's top (so a shorter Figma
+ * window leaves less room only below it).
+ */
 function shownAt(size: FigmaWindow | undefined = figmaWindow): Vector {
   const reported = figma.ui.getPosition().windowSpace;
   if (!size || !sizeWhenMoved) return reported;
   const now = figmaWindowSize(size);
+  // The top edge moved down by d: the window moves TOP_FOLLOW × d on the screen, so its distance
+  // from the (moved) top changes by −(1 − TOP_FOLLOW) × d.
   return {
     x: reported.x + (now.width - sizeWhenMoved.width) / 2,
-    y: reported.y + (now.height - sizeWhenMoved.height) / 2,
+    y: reported.y - (1 - TOP_FOLLOW) * (now.top - sizeWhenMoved.top),
   };
 }
 
@@ -257,13 +312,20 @@ async function backToPlacement({ movedByFigma = false } = {}) {
     if (!target) return;
     const from = movedByFigma ? shownAt() : undefined;
     if (movedByFigma) log('glide start (where it shows)', { from, sizeWhenMoved, target });
-    if (from && Math.abs(target.x - from.x) <= STAY_WITHIN && Math.abs(target.y - from.y) <= STAY_WITHIN) {
-      // Close enough to only jump there (unnoticeable), not glide. Still moved: where it shows is
-      // an estimate, and Figma may have moved or squeezed it meanwhile (then this fixes it).
+    // Jumps instead of gliding: when close enough (a glide that short only looks like a wobble),
+    // and, with "Animate reposition after Figma Y-resize" off, after the Figma window's height
+    // changed (where Figma draws it then is calculated with TOP_FOLLOW, close but not exact).
+    // Still moved either way: that's what puts it right.
+    const heightChanged =
+      !animateRepositionAfterYResize &&
+      movedByFigma &&
+      !!figmaWindow && !!sizeWhenMoved && Math.abs(figmaWindowSize(figmaWindow).height - sizeWhenMoved.height) >= 1;
+    const close = !!from && Math.abs(target.x - from.x) <= STAY_WITHIN && Math.abs(target.y - from.y) <= STAY_WITHIN;
+    if (heightChanged || close) {
       ++lastMove;
       moveInWindowSpace(target);
       placedAt = figma.ui.getPosition().windowSpace;
-      return log('jumped: close enough to its placement', { from, target });
+      return log(heightChanged ? 'jumped: Figma window height changed' : 'jumped: close enough to its placement', { from, target });
     }
     // Followed every frame: the height may change meanwhile (the UI fitting into the new room).
     if (!(await glideTo(() => placementTarget() ?? target, { from }))) return;
@@ -299,30 +361,32 @@ function fitInRoom() {
   figma.ui.postMessage({ type: 'window-max', max, height: windowHeight });
 }
 
+/**
+ * The window's top at either placement, in window space: centered, title bar included, between
+ * the canvas's top and the toolbar; when there's no room for margins, at the canvas's top,
+ * keeping ROOM_MARGIN above the toolbar.
+ */
+function verticalPlacement(height = windowHeight): number {
+  const { top, lowestTop } = room();
+  const { bounds, zoom } = figma.viewport;
+  const centered = top + (bounds.height * zoom - TOOLBAR - TITLE_BAR - height) / 2;
+  return Math.max(top, Math.min(centered, lowestTop - height));
+}
+
 /** The window's top left at its placement for its current height, in window space; null when unknown. */
 function placementTarget(): Vector | null {
   if (placement === 'right') {
-    const scale = interfaceScale(figmaWindow?.pixelRatio);
-    const width = (figmaWindow?.width ?? 0) / scale;
-    const height = (figmaWindow?.height ?? 0) / scale;
-    if (width <= WIDTH || height <= 0) return null;
-    const { top, lowestTop } = room();
-    return { x: width - WIDTH - RIGHT_OFFSET, y: Math.max(top, Math.min((height - windowHeight) / 2, lowestTop - windowHeight)) };
+    // Horizontally against the Figma window (over the right panel); vertically, like center, in the canvas.
+    const width = (figmaWindow?.width ?? 0) / interfaceScale(figmaWindow?.pixelRatio);
+    if (width <= WIDTH) return null;
+    return { x: width - WIDTH - RIGHT_OFFSET, y: verticalPlacement() };
   }
   if (placement === 'center') {
     // The canvas in window space, from where the window is in both spaces.
     const { windowSpace, canvasSpace } = figma.ui.getPosition();
     const { bounds, zoom } = figma.viewport;
     const canvasLeft = windowSpace.x - (canvasSpace.x - bounds.x) * zoom;
-    const canvasTop = windowSpace.y - (canvasSpace.y - bounds.y) * zoom;
-    // Centered, title bar included, between the canvas's top and the toolbar; when there's no
-    // room for margins, at the canvas's top, keeping ROOM_MARGIN above the toolbar.
-    const { lowestTop } = room();
-    const centered = canvasTop + (bounds.height * zoom - TOOLBAR - TITLE_BAR - windowHeight) / 2;
-    return {
-      x: canvasLeft + (bounds.width * zoom - WIDTH) / 2,
-      y: Math.max(canvasTop, Math.min(centered, lowestTop - windowHeight)),
-    };
+    return { x: canvasLeft + (bounds.width * zoom - WIDTH) / 2, y: verticalPlacement() };
   }
   return null;
 }
@@ -478,6 +542,7 @@ function moveInWindowSpace(target: Vector) {
     Math.round(canvasSpace.y + (target.y - windowSpace.y) / zoom),
   );
   if (figmaWindow) sizeWhenMoved = figmaWindowSize(figmaWindow);
+  lastMoveAt = Date.now();
 }
 
 // Figma's Interface scale (e.g. 110%): window space is in its scaled pixels, while the UI
@@ -498,12 +563,74 @@ function interfaceScale(pixelRatio: number | undefined): number {
   return scales.sort((a, b) => Math.abs(Math.log(a)) - Math.abs(Math.log(b)))[0] ?? 1;
 }
 
+/** DEBUG_WINDOW_POSITION: when the plugin last moved its window, and the latest Figma window resize (start, end: once its size stopped changing). */
+let lastMoveAt = 0;
+let resizing: { startedAt: number; endedAt?: number; from?: { width: number; height: number }; to?: { width: number; height: number } } | undefined;
+
+/**
+ * DEBUG_WINDOW_POSITION: where the window really is, measured by the UI from the pointer while
+ * it's over the window: its content's top left relative to the Figma window, in interface pixels,
+ * plus a constant (Figma's own bars, the title bar). The constant is learned (hoverOffset) from a
+ * measurement taken while Figma draws the window where it reports it: after the plugin moved it,
+ * with no Figma window resize since.
+ */
+export interface PointerFrame {
+  x: number;
+  y: number;
+  at: number;
+  figmaWindow: FigmaWindow;
+}
+let hoverOffset: Vector | undefined;
+
+/** Where the window really is (see PointerFrame), and whether that's for the Figma window's current size; undefined until measured. */
+function realPosition(frame: PointerFrame | undefined, reported: Vector, live: { width: number; height: number }) {
+  if (!frame) return undefined;
+  const frameSize = figmaWindowSize(frame.figmaWindow);
+  const sameSize = (a?: { width: number; height: number }) =>
+    !!a && Math.abs(a.width - frameSize.width) < 0.5 && Math.abs(a.height - frameSize.height) < 0.5;
+  if (frame.at > lastMoveAt && sameSize(sizeWhenMoved)) hoverOffset = { x: frame.x - reported.x, y: frame.y - reported.y };
+  if (!hoverOffset) return undefined;
+  return { x: frame.x - hoverOffset.x, y: frame.y - hoverOffset.y, current: sameSize(live), frameSize };
+}
+
+function hoverRows(frame: PointerFrame | undefined, reported: Vector, live: { width: number; height: number }): [string, string][] {
+  const r = Math.round;
+  if (!frame) return [['Real Position', 'hover over the plugin']];
+  const real = realPosition(frame, reported, live);
+  if (!real) return [['Real Position', 'hover once after it was placed']];
+  const { frameSize } = real;
+  const rows: [string, string][] = [['Real Position', `${r(real.x)}, ${r(real.y)}${real.current ? '' : ' · stale: hover again'}`]];
+  if (real.current) {
+    const shown = shownAt();
+    rows.push(['Calculation Error', `x ${r(real.x - shown.x)} · y ${r(real.y - shown.y)} (measured − calculated)`]);
+  }
+  if (placedAt && sizeWhenMoved) {
+    const moved = { x: real.x - placedAt.x, y: real.y - placedAt.y };
+    const grown = { width: frameSize.width - sizeWhenMoved.width, height: frameSize.height - sizeWhenMoved.height };
+    const factor = (d: number, g: number) => (Math.abs(g) < 20 ? '—' : (d / g).toFixed(3));
+    rows.push(
+      ['Real Shift', `${r(moved.x)}, ${r(moved.y)} for ${r(grown.width)}×${r(grown.height)}`],
+      ['Shift Factor', `x ${factor(moved.x, grown.width)} · y ${factor(moved.y, grown.height)}`],
+    );
+  }
+  return rows;
+}
+
+function resizeRow(): [string, string] {
+  if (!resizing) return ['Resize', '—'];
+  const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+  if (!resizing.endedAt || resizing.endedAt < resizing.startedAt) return ['Resize', 'resizing'];
+  const { from, to } = resizing;
+  const change = from && to ? ` · ${Math.round(to.width - from.width)}×${Math.round(to.height - from.height)}` : '';
+  return ['Resize', `ended · took ${secs(resizing.endedAt - resizing.startedAt)}${change}`];
+}
+
 /**
  * DEBUG_WINDOW_POSITION: the measurements for the form's window debug box, in Figma's interface
  * pixels, with the Figma window's live size (also while it's still changing) and the content's
  * real height. Where the window shows is an estimate (see shownAt). Never throws.
  */
-export function windowDebugInfo(live: FigmaWindow, contentHeight: number): [string, string][] {
+export function windowDebugInfo(live: FigmaWindow, contentHeight: number, frame?: PointerFrame): [string, string][] {
   try {
     const r = (n: number) => String(Math.round(n));
     const size = figmaWindowSize(live);
@@ -524,6 +651,8 @@ export function windowDebugInfo(live: FigmaWindow, contentHeight: number): [stri
       ['Plugin Margin', `top ${r(shown.y - top)} · bottom ${r(toolbarTop - (shown.y + TITLE_BAR + contentHeight))}`],
       ['Target Position', target ? `${r(target.x)}, ${r(target.y)}` : '—'],
       ['State', state.filter(Boolean).join(' · ')],
+      resizeRow(),
+      ...hoverRows(frame, reported, size),
     ];
   } catch (error) {
     return [['Error', String(error)]];

@@ -1,6 +1,6 @@
 {
   "name": "new-figma-file",
-  "version": "5.2.55",
+  "version": "5.2.87",
   "description": "Sets up page structure and a thumbnail in a new Figma file",
   "main": "code.js",
   "scripts": {
