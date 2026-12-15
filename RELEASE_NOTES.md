@@ -4,11 +4,9 @@ What's new for the plugin's users, as shown on the plugin's Figma page. Newest f
 
 ## 5.3.0
 
-- New "Add me to the project team" switch: on in new files and when you're already on the team. Turn it off to take yourself off.
-- New "Dark background" switch for the file's pages. Your choice is remembered.
+- New switch: add yourself to the project team.
+- New switch: dark page backgrounds, remembered.
 - Product is only required for Living feature files.
-- No empty main design page is added when the file already has design pages with content.
-- The plugin window stays fully usable in small Figma windows and returns to its place when you resize Figma.
 
 ## 5.2.0
 
