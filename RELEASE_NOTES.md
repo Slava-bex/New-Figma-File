@@ -2,6 +2,10 @@
 
 What's new for the plugin's users, as shown on the plugin's Figma page. Newest first. The full change summary is on each GitHub release.
 
+## 5.4.0
+
+- Optional Product and Short description can be collapsed on every template.
+
 ## 5.3.0
 
 - New switch: add yourself to the project team.

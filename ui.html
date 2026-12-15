@@ -339,19 +339,46 @@
     /* Pressed feedback. */
     fig-button:active { transform: scale(0.98); }
 
-    /* Page navigation: the step that appears slides in from the side we're
-       moving towards. body[data-nav] is set by the script on navigation. */
+    /* Page navigation (body[data-nav], set by the script), in two phases: first the step we
+       leave slides a little towards the side it leaves to and fades out (--nav-exit; kept
+       visible over the new one by .leaving, see leaveStep) while the window's height changes
+       for the new step, then the new step slides in from the other side and fades in
+       (--nav-enter), the only motion then. */
+    :root {
+      --nav-exit: 100ms;
+      --nav-enter: 200ms;
+    }
     @keyframes enter-from-right {
       from { opacity: 0; transform: translateX(24px); }
     }
     @keyframes enter-from-left {
       from { opacity: 0; transform: translateX(-24px); }
     }
+    @keyframes exit-to-left {
+      to { opacity: 0; transform: translateX(-24px); }
+    }
+    @keyframes exit-to-right {
+      to { opacity: 0; transform: translateX(24px); }
+    }
     body[data-nav="forward"] .step:not([hidden]) {
-      animation: enter-from-right var(--motion-page) var(--motion-ease);
+      animation: enter-from-right var(--nav-enter) var(--motion-ease) var(--nav-exit) backwards;
     }
     body[data-nav="back"] .step:not([hidden]) {
-      animation: enter-from-left var(--motion-page) var(--motion-ease);
+      animation: enter-from-left var(--nav-enter) var(--motion-ease) var(--nav-exit) backwards;
+    }
+    .step.leaving {
+      display: flex !important;
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      pointer-events: none;
+    }
+    body[data-nav="forward"] .step.leaving {
+      animation: exit-to-left var(--nav-exit) ease-in forwards;
+    }
+    body[data-nav="back"] .step.leaving {
+      animation: exit-to-right var(--nav-exit) ease-in forwards;
     }
 
     /* Collapsible sections (Short description, "Other" product name) animate
@@ -366,7 +393,7 @@
     .attention {
       --attention: var(--figma-color-border-brand-strong, #0D99FF);
       --attention-bg: var(--figma-color-bg-brand-tertiary, #E5F4FF);
-      --attention-start: calc(var(--motion-page) + var(--attention-delay, 0ms));
+      --attention-start: calc(var(--nav-exit) + var(--nav-enter) + var(--attention-delay, 0ms));
       animation:
         attention-pop 600ms var(--motion-ease) var(--attention-start) backwards,
         attention-glow 3s ease-out var(--attention-start);
@@ -944,6 +971,7 @@
       for (const id of Object.keys(FIELDS)) refresh(id);
       placeCleanUpTool('form'); // TEMPORARY: clean-up-button
       document.body.dataset.nav = 'forward';
+      leaveStep(stepType);
       stepType.hidden = true;
       stepDetails.hidden = false;
       renderBusy({ instant: true }); // a pre-fill still reading covers the form right away
@@ -952,10 +980,30 @@
     }
 
     // Step 2 -> step 1. Typed values are kept in case the user comes back.
+    // Page navigation's two phases, in ms (see "Page navigation" in the CSS), and the window's
+    // height change, from the start of the exit phase (longer than it: into the enter phase).
+    const NAV = { exit: 100, enter: 200, resize: 150 };
+    document.documentElement.style.setProperty('--nav-exit', `${NAV.exit}ms`);
+    document.documentElement.style.setProperty('--nav-enter', `${NAV.enter}ms`);
+    // When the latest navigation started: the window's height changes during the exit phase.
+    let navStartedAt = -Infinity;
+    new MutationObserver(() => {
+      if (document.body.dataset.nav) navStartedAt = performance.now();
+    }).observe(document.body, { attributes: true, attributeFilter: ['data-nav'] });
+
+    /** Call right before hiding the step we navigate away from: it stays visible while it exits. */
+    function leaveStep(step) {
+      if (step.hidden || reduceMotion.matches) return;
+      step.classList.add('leaving');
+      clearTimeout(step.leaveTimer);
+      step.leaveTimer = setTimeout(() => step.classList.remove('leaving'), NAV.exit);
+    }
+
     function openTypeList() {
       const previous = fileType;
       fileType = null;
       document.body.dataset.nav = 'back';
+      leaveStep(stepDetails);
       stepDetails.hidden = true;
       stepType.hidden = false;
       renderBusy(); // hides the overlay over the File type list
@@ -1140,7 +1188,9 @@
 
     // Per template: which fields are required ("requiredFields") and which optional ones show
     // collapsed ("collapsedFields"; see COLLAPSIBLE). Required ones have no "Optional" tag and are open.
-    function applyLayout(required, collapsed) {
+    // `collapsed`: the template's collapsedFields, the optional sections that start collapsed.
+    // keepOpenState: an update to the open form (not a template just chosen): sections stay as they are.
+    function applyLayout(required, collapsed, { keepOpenState = false } = {}) {
       for (const [field, id] of Object.entries(TEXT_FIELD_INPUTS)) {
         FIELDS[id].required = required.includes(field) && !unavailable.has(field);
         const section = $(`[data-field="${field}"]`);
@@ -1148,14 +1198,16 @@
       }
       productsRequired = required.includes('products') && !unavailable.has('products');
       for (const tag of $('[data-field="products"]').querySelectorAll('.tag')) tag.hidden = productsRequired;
-      // Collapsed: the toggle, closed unless it was opened or has a value (e.g. from pre-fill).
-      // Otherwise: the plain label, open.
+      // Optional: the toggle, so the user can collapse and expand it. It starts expanded, or
+      // collapsed when in `collapsed`; one that was opened or has a value (e.g. from pre-fill)
+      // stays open. Required: the plain label, always open.
       for (const [field, section] of Object.entries(COLLAPSIBLE)) {
         const isRequired = field === 'products' ? productsRequired : FIELDS[TEXT_FIELD_INPUTS[field]].required;
-        const collapsible = collapsed.includes(field) && !isRequired;
+        const collapsible = !isRequired;
         section.label.hidden = collapsible;
         section.toggle.hidden = !collapsible;
-        const open = !collapsible || section.hasValue() || isOpen(field);
+        const startsOpen = !keepOpenState && !collapsed.includes(field);
+        const open = !collapsible || section.hasValue() || isOpen(field) || startsOpen;
         section.toggle.setAttribute('aria-expanded', String(open));
         section.body.hidden = !open;
       }
@@ -1298,9 +1350,13 @@
       // No scrollbar while the window catches up with the content.
       root.classList.remove('scrollable');
       const from = windowHeight;
-      const start = performance.now();
+      // Right after a navigation: during the exit phase, while the old step fades out, so the
+      // new step then slides into a window that already has its height (one motion at a time).
+      const navigating = performance.now() - navStartedAt < NAV.exit;
+      const start = navigating ? navStartedAt : performance.now();
+      const duration = navigating ? NAV.resize : RESIZE_DURATION;
       const step = (now) => {
-        const progress = Math.min(1, (now - start) / RESIZE_DURATION);
+        const progress = Math.max(0, Math.min(1, (now - start) / duration));
         setWindowHeight(Math.round(from + (target - from) * ease(progress)));
         if (progress < 1) resizeFrame = requestAnimationFrame(step);
         else {
@@ -1532,6 +1588,7 @@
     $('#done-back').addEventListener('click', () => {
       setCreating(false);
       document.body.dataset.nav = 'back';
+      leaveStep($('#step-done'));
       $('#step-done').hidden = true;
       stepDetails.hidden = false;
       placeCleanUpTool('form'); // TEMPORARY: clean-up-button
@@ -1961,6 +2018,7 @@
       placeProjectInfo('done');
       placeCleanUpTool('done'); // TEMPORARY: clean-up-button
       document.body.dataset.nav = 'forward';
+      leaveStep(stepDetails);
       stepDetails.hidden = true;
       $('#step-done').hidden = false;
       updateDebug();
@@ -2003,7 +2061,7 @@
         // The form may already be open: a field that just became unavailable isn't required.
         if (fileType) {
           applyUnavailable(fileType);
-          applyLayout(FILE_TYPES[fileType].requiredFields, FILE_TYPES[fileType].collapsedFields ?? []);
+          applyLayout(FILE_TYPES[fileType].requiredFields, FILE_TYPES[fileType].collapsedFields ?? [], { keepOpenState: true });
         }
       }
       // The Figma window changed size: how tall the window may now be (see maxWindowHeight in
