@@ -24,7 +24,6 @@ import {
   debugWindowPosition,
   type FigmaWindow,
   INITIAL_HEIGHT,
-  MAX_HEIGHT,
   MIN_HEIGHT,
   moveToRightCenter,
   rememberFigmaWindow,
@@ -32,6 +31,7 @@ import {
   windowResized,
   figmaWindowResized,
   figmaWindowChanging,
+  maxWindowHeight,
   rightCenterCover,
   centerPosition,
   WIDTH,
@@ -48,6 +48,7 @@ type UIMessage =
   | { type: 'resize'; height: number }
   | { type: 'figma-window'; figmaWindow: FigmaWindow }
   | { type: 'figma-window-changing' }
+  | { type: 'ui-height'; innerHeight: number; asked: number | null; [key: string]: unknown }
   | { type: 'debug-clear-contributor' }
   | { type: 'debug-file-name'; data: NewFileData }
   | { type: 'fill-project-info' }
@@ -220,7 +221,7 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
           websiteCleanup: websiteCleanupId(), // TEMPORARY: website-cleanup
         },
         // The UI animates the window height within these bounds.
-        window: { min: MIN_HEIGHT, max: MAX_HEIGHT },
+        window: { min: MIN_HEIGHT, max: maxWindowHeight() },
       });
       // On open, and whenever that changes: whether the file has an "OLD Thumbnail"
       // section on its thumbnail page (the File type step then shows "Fill project
@@ -354,13 +355,17 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
       figmaWindowResized(msg.figmaWindow);
       return;
     }
+    if (msg.type === 'ui-height') {
+      if (DEBUG_WINDOW_POSITION) console.log('[window position] UI height changed', JSON.stringify(msg));
+      return;
+    }
     if (msg.type === 'figma-window-changing') {
       figmaWindowChanging();
       return;
     }
 
     if (msg.type === 'resize') {
-      const height = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.ceil(msg.height)));
+      const height = Math.min(maxWindowHeight(), Math.max(MIN_HEIGHT, Math.ceil(msg.height)));
       figma.ui.resize(WIDTH, height);
       // Back to its placement for the new height (Figma keeps the top left): the first height
       // right away, before the window appears; later ones once the height settles.

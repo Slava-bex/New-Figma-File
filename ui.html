@@ -1245,10 +1245,11 @@
       if (content === 0 && windowHeight === null) return;
       const target = Math.min(WINDOW.max, Math.max(WINDOW.min, content));
       const settle = () => {
-        root.classList.toggle('scrollable', content > target);
+        root.classList.toggle('scrollable', content > Math.min(target, window.innerHeight));
         updateScrollEnd();
       };
       cancelAnimationFrame(resizeFrame);
+      resizeFrame = 0; // (else a cancelled animation would block the scroll check on resize)
 
       // While a section animates its height, the content is already easing:
       // the window just follows it frame by frame. The scrollbar only stays if
@@ -1272,11 +1273,33 @@
         const progress = Math.min(1, (now - start) / RESIZE_DURATION);
         setWindowHeight(Math.round(from + (target - from) * ease(progress)));
         if (progress < 1) resizeFrame = requestAnimationFrame(step);
-        else settle();
+        else {
+          resizeFrame = 0;
+          settle();
+        }
       };
       resizeFrame = requestAnimationFrame(step);
     }
     new ResizeObserver(fitWindow).observe(app);
+    // Figma may make the window shorter than asked (squeezed into a small Figma window, until
+    // the plugin fits it in): then the content scrolls, so the sticky Create bar stays in view.
+    window.addEventListener('resize', () => {
+      const skipped = !!(resizeFrame || sectionAnimations.size || windowHeight === null);
+      if (!skipped) {
+        root.classList.toggle('scrollable', Math.ceil(app.getBoundingClientRect().height) > window.innerHeight);
+        updateScrollEnd();
+      }
+      const bar = document.querySelector('.step:not([hidden]) .sticky-actions');
+      post({
+        type: 'ui-height',
+        innerHeight: window.innerHeight,
+        asked: windowHeight,
+        content: Math.ceil(app.getBoundingClientRect().height),
+        scrollable: root.classList.contains('scrollable'),
+        skipped,
+        barBottom: bar ? Math.round(bar.getBoundingClientRect().bottom) : null,
+      });
+    });
 
     // ---- Collapsible sections ----
     // Shows/hides a section by animating its height (and the stack gap above it),
@@ -1942,6 +1965,13 @@
           applyUnavailable(fileType);
           applyLayout(FILE_TYPES[fileType].requiredFields, FILE_TYPES[fileType].collapsedFields ?? []);
         }
+      }
+      // The Figma window changed size: how tall the window may now be (see maxWindowHeight in
+      // src/window-position.ts), and its height if the plugin had to shrink it.
+      if (msg?.type === 'window-max') {
+        WINDOW.max = msg.max;
+        windowHeight = msg.height;
+        fitWindow();
       }
       if (msg?.type === 'debug-file-name') $('#debug-file-name').textContent = msg.fileName || '—';
       // Initial values from the plugin (e.g. the remembered contributor name).
