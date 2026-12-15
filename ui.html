@@ -508,6 +508,16 @@
       border-radius: var(--radius-medium, 6px);
       color: var(--figma-color-text);
     }
+    #window-debug-rows {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 0 var(--spacer-2);
+      margin: 0;
+      font: 10px/1.4 ui-monospace, Menlo, monospace;
+      white-space: nowrap;
+    }
+    #window-debug-rows dt { color: var(--figma-color-text-secondary); }
+    #window-debug-rows dd { margin: 0; overflow: hidden; text-overflow: ellipsis; }
     .dev-panel-header {
       display: flex;
       align-items: center;
@@ -624,6 +634,12 @@
         </fig-button>
         <h2 id="details-heading"></h2>
       </div>
+
+      <!-- DEBUG_WINDOW_POSITION (code.ts): the plugin window's measurements, live. -->
+      <aside class="dev-panel" id="window-debug" hidden>
+        <strong>Window debug</strong>
+        <dl id="window-debug-rows"></dl>
+      </aside>
 
       <!-- Name (always shown; label depends on the template) -->
       <fig-stack direction="vertical" gap="2" full>
@@ -1973,6 +1989,17 @@
         windowHeight = msg.height;
         fitWindow();
       }
+      if (msg?.type === 'window-debug') {
+        $('#window-debug-rows').replaceChildren(
+          ...msg.rows.flatMap(([label, value]) => {
+            const dt = document.createElement('dt');
+            const dd = document.createElement('dd');
+            dt.textContent = label;
+            dd.textContent = value;
+            return [dt, dd];
+          }),
+        );
+      }
       if (msg?.type === 'debug-file-name') $('#debug-file-name').textContent = msg.fileName || '—';
       // Initial values from the plugin (e.g. the remembered contributor name).
       if (msg?.type !== 'init') return;
@@ -1984,6 +2011,8 @@
       if (msg.features?.capture) $('#capture').hidden = false;
       projectInfoEnabled = !!msg.features?.projectInfoBox;
       prefillDebugEnabled = !!msg.features?.debugPrefill;
+      windowDebugEnabled = !!msg.features?.debugWindow;
+      $('#window-debug').hidden = !windowDebugEnabled;
       // TEMPORARY: clean-up-button (start)
       cleanUpOnDone = !!msg.features?.cleanUpBoxOnDone;
       cleanUpOnForm = !!msg.features?.cleanUpBoxOnForm;
@@ -2031,8 +2060,12 @@
     let reportedFigmaWindow = JSON.stringify(measureFigmaWindow());
     let pendingFigmaWindow = reportedFigmaWindow;
     let pendingSince = Date.now();
+    // DEBUG_WINDOW_POSITION: the form's window debug box asks for the measurements on every check.
+    let windowDebugEnabled = false;
     setInterval(() => {
       const size = measureFigmaWindow();
+      if (windowDebugEnabled && !$('#step-details').hidden)
+        post({ type: 'window-debug-tick', figmaWindow: size, contentHeight: window.innerHeight });
       const key = JSON.stringify(size);
       if (key !== pendingFigmaWindow) {
         // It started changing (again): the plugin stops moving its window until it settles.

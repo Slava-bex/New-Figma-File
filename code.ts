@@ -32,6 +32,7 @@ import {
   figmaWindowResized,
   figmaWindowChanging,
   maxWindowHeight,
+  windowDebugInfo,
   rightCenterCover,
   centerPosition,
   WIDTH,
@@ -48,6 +49,7 @@ type UIMessage =
   | { type: 'resize'; height: number }
   | { type: 'figma-window'; figmaWindow: FigmaWindow }
   | { type: 'figma-window-changing' }
+  | { type: 'window-debug-tick'; figmaWindow: FigmaWindow; contentHeight: number }
   | { type: 'ui-height'; innerHeight: number; asked: number | null; [key: string]: unknown }
   | { type: 'debug-clear-contributor' }
   | { type: 'debug-file-name'; data: NewFileData }
@@ -216,6 +218,7 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
           debug: DEBUG,
           projectInfoBox: DEBUG_PREFILL,
           debugPrefill: DEBUG_PREFILL,
+          debugWindow: DEBUG_WINDOW_POSITION,
           cleanUpBoxOnDone, // TEMPORARY: clean-up-button
           cleanUpBoxOnForm, // TEMPORARY: clean-up-button
           websiteCleanup: websiteCleanupId(), // TEMPORARY: website-cleanup
@@ -353,6 +356,11 @@ if (figma.editorType === 'figma' || figma.editorType === 'figjam') {
     // The Figma window changed size: the plugin window goes back to its placement in it.
     if (msg.type === 'figma-window') {
       figmaWindowResized(msg.figmaWindow);
+      return;
+    }
+    if (msg.type === 'window-debug-tick') {
+      if (DEBUG_WINDOW_POSITION)
+        figma.ui.postMessage({ type: 'window-debug', rows: windowDebugInfo(msg.figmaWindow, msg.contentHeight) });
       return;
     }
     if (msg.type === 'ui-height') {

@@ -196,10 +196,10 @@ function figmaWindowSize(size: FigmaWindow) {
 const STAY_WITHIN = 16;
 
 /** Where the window shows, in window space: where Figma reports it, plus half the Figma window's growth since the plugin last moved it. */
-function shownAt(): Vector {
+function shownAt(size: FigmaWindow | undefined = figmaWindow): Vector {
   const reported = figma.ui.getPosition().windowSpace;
-  if (!figmaWindow || !sizeWhenMoved) return reported;
-  const now = figmaWindowSize(figmaWindow);
+  if (!size || !sizeWhenMoved) return reported;
+  const now = figmaWindowSize(size);
   return {
     x: reported.x + (now.width - sizeWhenMoved.width) / 2,
     y: reported.y + (now.height - sizeWhenMoved.height) / 2,
@@ -496,4 +496,36 @@ function interfaceScale(pixelRatio: number | undefined): number {
     INTERFACE_SCALES.filter((scale) => Math.abs(ratio * scale - pixelRatio) < 0.01),
   );
   return scales.sort((a, b) => Math.abs(Math.log(a)) - Math.abs(Math.log(b)))[0] ?? 1;
+}
+
+/**
+ * DEBUG_WINDOW_POSITION: the measurements for the form's window debug box, in Figma's interface
+ * pixels, with the Figma window's live size (also while it's still changing) and the content's
+ * real height. Where the window shows is an estimate (see shownAt). Never throws.
+ */
+export function windowDebugInfo(live: FigmaWindow, contentHeight: number): [string, string][] {
+  try {
+    const r = (n: number) => String(Math.round(n));
+    const size = figmaWindowSize(live);
+    const { bounds, zoom } = figma.viewport;
+    const { top } = room();
+    const canvasHeight = bounds.height * zoom;
+    const reported = figma.ui.getPosition().windowSpace;
+    const shown = shownAt(live);
+    const toolbarTop = top + canvasHeight - TOOLBAR;
+    const target = placementTarget();
+    const state = [placement ?? 'user-moved', figmaMoving && 'Figma resizing', moving && 'gliding'];
+    return [
+      ['Figma Window', `${r(size.width)}×${r(size.height)}`],
+      ['Canvas', `y ${r(top)} · h ${r(canvasHeight)} · toolbarY ${r(toolbarTop)}`],
+      ['Plugin Height', `${r(contentHeight)} · asked ${r(windowHeight)} · max ${r(maxWindowHeight())}`],
+      ['Plugin Top', `${r(shown.y)} · reported ${r(reported.y)}`],
+      ['Plugin Left', `${r(shown.x)} · reported ${r(reported.x)}`],
+      ['Plugin Margin', `top ${r(shown.y - top)} · bottom ${r(toolbarTop - (shown.y + TITLE_BAR + contentHeight))}`],
+      ['Target Position', target ? `${r(target.x)}, ${r(target.y)}` : '—'],
+      ['State', state.filter(Boolean).join(' · ')],
+    ];
+  } catch (error) {
+    return [['Error', String(error)]];
+  }
 }
